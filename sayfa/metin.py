@@ -33,7 +33,7 @@ METIN = {
 "tr": dict(
  ad="Türkçe", baslik="Mac'inde Windows ve Linux",
  giris="Windows 11'i ya da Linux'u tek tıkla kurar, Mac programlarının yanında çalıştırır. Windows ve Linux bilgisayarda da QEMU makineleri kurar ve ayarlar.",
- indir="{} için indir", obur="Öbür sistemler", surum="{} sürümü ücretsiz.",
+ indir="{} için indir", obur="Diğer sistemler", surum="{} sürümü ücretsiz.",
  resim1="Makine ayarları: işlemci, bellek ve hızlandırma", resim2="Yeni makine penceresi: Linux, ad ve disk boyutu seçimi", altyazi="Ekranlar bir sonraki sürümden.",
  ozellik="Neler yapar", mac="Mac", pro="Pro",
  kur=("Tek tıkla kurma", "Windows 11, Ubuntu, Debian, Fedora ya da Pardus'u seç. Resmî kaynağından iner, sana hiçbir şey sormadan kurulur."),
