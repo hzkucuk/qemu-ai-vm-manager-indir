@@ -1,0 +1,393 @@
+diff --git a/MoltenVK/MoltenVK/Commands/MVKCmdDraw.mm b/MoltenVK/MoltenVK/Commands/MVKCmdDraw.mm
+index 245404b..9080e69 100644
+--- a/MoltenVK/MoltenVK/Commands/MVKCmdDraw.mm
++++ b/MoltenVK/MoltenVK/Commands/MVKCmdDraw.mm
+@@ -166,6 +166,9 @@
+ 	uint64_t indexBuffer;
+ 	uint32_t vertexStrides[kMVKMaxBufferCount];
+ 	uint8_t topoStrip;
++	int32_t firstVertex;
++	uint32_t firstInstance;
++	uint32_t instanceSteps[kMVKMaxBufferCount];
+ };
+ 
+ static_assert(kMVKMaxBufferCount == 31,
+@@ -187,6 +190,7 @@ static void setGeometryVertexStrides(DrawInfo& drawInfo,
+ 			dynamicStride
+ 				? vkState._vertexBuffers[vkIdx].stride
+ 				: pipeline->getVkVertexBindingStride((uint32_t)vkIdx);
++		drawInfo.instanceSteps[mtlIdx] = pipeline->getVkVertexBindingInstanceStep((uint32_t)vkIdx);
+ 	}
+ }
+ 
+@@ -400,19 +404,20 @@ static void setGeometryVertexStrides(DrawInfo& drawInfo,
+ 					} else if (primitiveType == MTLPrimitiveTypeLine) {
+ 						threadCount = _vertexCount / 2;
+ 					} else if (primitiveType == MTLPrimitiveTypeLineStrip) {
+-						threadCount = _vertexCount - 1;
++						threadCount = (int)_vertexCount - 1;
+ 						drawInfo.topoStrip = true;
+ 					} else if (primitiveType == MTLPrimitiveTypeTriangle) {
+ 						threadCount = _vertexCount / 3;
+ 					} else if (primitiveType == MTLPrimitiveTypeTriangleStrip) {
+-						threadCount = _vertexCount - 2;
++						threadCount = (int)_vertexCount - 2;
+ 						drawInfo.topoStrip = true;
+ 					} else {
+ 						reportMessage(MVK_CONFIG_LOG_LEVEL_ERROR, "Unsupported primitive type: %lu", primitiveType);
+ 					}
+ 
+-					if (_firstVertex) reportMessage(MVK_CONFIG_LOG_LEVEL_ERROR, "First vertex not supported yet.");
+-					if (_firstInstance) reportMessage(MVK_CONFIG_LOG_LEVEL_ERROR, "First instance not supported yet.");
++					if (threadCount <= 0) { break; }
++					drawInfo.firstVertex = _firstVertex;
++					drawInfo.firstInstance = _firstInstance;
+ 
+ 					setGeometryVertexStrides(drawInfo, cmdEncoder, pipeline);
+ 					[cmdEncoder->_mtlRenderEncoder setObjectBytes: &drawInfo
+@@ -692,18 +697,19 @@ static void setGeometryVertexStrides(DrawInfo& drawInfo,
+ 						threadCount = _indexCount / 2;
+ 					} else if (primitiveType == MTLPrimitiveTypeLineStrip) {
+ 						drawInfo.topoStrip = true;
+-						threadCount = _indexCount - 1;
++						threadCount = (int)_indexCount - 1;
+ 					} else if (primitiveType == MTLPrimitiveTypeTriangle) {
+ 						threadCount = _indexCount / 3;
+ 					} else if (primitiveType == MTLPrimitiveTypeTriangleStrip) {
+ 						drawInfo.topoStrip = true;
+-						threadCount = _indexCount - 2;
++						threadCount = (int)_indexCount - 2;
+ 					} else {
+ 						reportMessage(MVK_CONFIG_LOG_LEVEL_ERROR, "Unsupported primitive type %lu.", primitiveType);
+ 					}
+ 
+-					if (_vertexOffset) reportMessage(MVK_CONFIG_LOG_LEVEL_ERROR, "Vertex offset not supported yet.");
+-					if (_firstInstance) reportMessage(MVK_CONFIG_LOG_LEVEL_ERROR, "First instance not supported yet.");
++					if (threadCount <= 0) { break; }
++					drawInfo.firstVertex = _vertexOffset;
++					drawInfo.firstInstance = _firstInstance;
+ 
+ 					setGeometryVertexStrides(drawInfo, cmdEncoder, pipeline);
+ 					[cmdEncoder->_mtlRenderEncoder setObjectBytes: &drawInfo
+diff --git a/MoltenVK/MoltenVK/Commands/MVKCommandEncoderState.mm b/MoltenVK/MoltenVK/Commands/MVKCommandEncoderState.mm
+index 6e4535b..e117910 100644
+--- a/MoltenVK/MoltenVK/Commands/MVKCommandEncoderState.mm
++++ b/MoltenVK/MoltenVK/Commands/MVKCommandEncoderState.mm
+@@ -1401,14 +1401,16 @@ static uint32_t getSampleCount(VkSampleCountFlags vk) {
+ 		}
+ 		_primitiveType = prim;
+ 		bool isTriangle = prim == MTLPrimitiveTypeTriangle || prim == MTLPrimitiveTypeTriangleStrip;
++		// A geometry shader can turn points and lines into triangles.
++		bool mayRasterizeTriangles = isTriangle || pipeline->isGeometryPipeline();
+ 		// Fill mode only affects triangles in Metal, might as well save a few API calls
+-		if (isTriangle && fill != _polygonMode) {
++		if (mayRasterizeTriangles && fill != _polygonMode) {
+ 			_polygonMode = fill;
+ 			[encoder setTriangleFillMode:static_cast<MTLTriangleFillMode>(fill)];
+ 		}
+ 		// Same for cull mode
+ 		uint8_t cull = PICK_STATE(CullMode)->cullMode;
+-		if (isTriangle && cull != _cullMode) {
++		if (mayRasterizeTriangles && cull != _cullMode) {
+ 			_cullMode = cull;
+ 			[encoder setCullMode:static_cast<MTLCullMode>(cull)];
+ 		}
+diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
+index e451619..eb0ded9 100644
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKDevice.mm
+@@ -675,6 +675,11 @@
+ 				depthFeatures->depthClipControl = true;
+ 				break;
+ 			}
++			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_DEPTH_CLIP_ENABLE_FEATURES_EXT: {
++				auto* clipFeatures = (VkPhysicalDeviceDepthClipEnableFeaturesEXT*)next;
++				clipFeatures->depthClipEnable = _features.depthClamp;
++				break;
++			}
+ 			case VK_STRUCTURE_TYPE_PHYSICAL_DEVICE_EXTENDED_DYNAMIC_STATE_FEATURES_EXT: {
+ 				auto* extDynState = (VkPhysicalDeviceExtendedDynamicStateFeaturesEXT*)next;
+ 				extDynState->extendedDynamicState = true;
+@@ -3116,11 +3121,12 @@
+ 
+     _properties.limits.sparseAddressSpaceSize = 0;
+ 
+-    _properties.limits.maxGeometryShaderInvocations = 0;
+-    _properties.limits.maxGeometryInputComponents = 0;
+-    _properties.limits.maxGeometryOutputComponents = 0;
+-    _properties.limits.maxGeometryOutputVertices = 0;
+-    _properties.limits.maxGeometryTotalOutputComponents = 0;
++    // Geometry shaders run as mesh shaders: 256 vertices per meshlet is the Metal limit.
++    _properties.limits.maxGeometryShaderInvocations = 32;
++    _properties.limits.maxGeometryInputComponents = 64;
++    _properties.limits.maxGeometryOutputComponents = 128;
++    _properties.limits.maxGeometryOutputVertices = 256;
++    _properties.limits.maxGeometryTotalOutputComponents = 1024;
+ }
+ 
+ #if MVK_MACOS
+@@ -3546,6 +3552,10 @@ static uint32_t mvkGetEntryProperty(io_registry_entry_t entry, CFStringRef prope
+ 		pWritableExtns->vk_EXT_image_2d_view_of_3d.enabled = false;
+ 	}
+ 
++	// Host copies keep images out of private memory and heaps: depth images then have no memory type
++	// left, and views that alias memory cannot be created. Staging copies always work.
++	pWritableExtns->vk_EXT_host_image_copy.enabled = false;
++
+     // gpuAddress requires Tier2 argument buffer support (per feedback from Apple engineers).
+     if (_metalFeatures.argumentBuffersTier < MTLArgumentBuffersTier2) {
+ 		pWritableExtns->vk_KHR_buffer_device_address.enabled = false;
+diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.h b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.h
+index bb0f8b3..f35cfe8 100644
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.h
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.h
+@@ -324,6 +324,9 @@ public:
+ 	/** Returns the stride for the given vertex buffer binding (only valid for static strides) */
+ 	uint32_t getVertexStride(uint32_t binding) const { return _vertexStrides[binding]; }
+ 	uint32_t getVkVertexBindingStride(uint32_t binding) const { return _vkVertexBindingStrides[binding]; }
++
++	/** Returns zero for a per-vertex binding, or one more than the divisor of a per-instance binding. */
++	uint32_t getVkVertexBindingInstanceStep(uint32_t binding) const { return _vkVertexBindingInstanceSteps[binding]; }
+ 	const VkViewport* getViewports() const { return _viewports; }
+ 	const VkRect2D* getScissors() const { return _scissors; }
+ 	const MTLSamplePosition* getSampleLocations() const { return _sampleLocations; }
+@@ -411,6 +414,7 @@ protected:
+ 	MVKStaticBitSet<kMVKMaxBufferCount> _mtlVertexBuffers;
+ 	uint32_t _vertexStrides[kMVKMaxBufferCount] = {};
+ 	uint32_t _vkVertexBindingStrides[kMVKMaxBufferCount] = {};
++	uint32_t _vkVertexBindingInstanceSteps[kMVKMaxBufferCount] = {};
+ 	MVKPipelineStageResourceInfo _stageResources[kMVKShaderStageFragment + 1] = {};
+ 
+ 	id<MTLComputePipelineState> _mtlTessVertexStageState = nil;
+diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm
+index c3a8561..b08790c 100644
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKPipeline.mm
+@@ -880,6 +880,9 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+ 
+ 	if (const VkPipelineRasterizationStateCreateInfo* rs = pCreateInfo->pRasterizationState) {
+ 		_staticStateData.enable.set(MVKRenderStateEnableFlag::DepthClamp, rs->depthClampEnable);
++		if (const auto* clip = mvkFindStructInChain<VkPipelineRasterizationDepthClipStateCreateInfoEXT>(rs, VK_STRUCTURE_TYPE_PIPELINE_RASTERIZATION_DEPTH_CLIP_STATE_CREATE_INFO_EXT)) {
++			_staticStateData.enable.set(MVKRenderStateEnableFlag::DepthClamp, !clip->depthClipEnable);
++		}
+ 		_staticStateData.enable.set(MVKRenderStateEnableFlag::DepthBias, rs->depthBiasEnable);
+ 		_staticStateData.setCullMode(rs->cullMode);
+ 		_staticStateData.setFrontFace(rs->frontFace);
+@@ -980,7 +983,8 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+ 		needed.remove(MVKRenderStateFlag::StencilReference);
+ 	if (!_isRasterizingColor || !usesConstantColor(_dynamicStateFlags, pCreateInfo->pColorBlendState))
+ 		needed.remove(MVKRenderStateFlag::BlendConstants);
+-	if (_primitiveTopologyClass == MTLPrimitiveTopologyClassPoint || _primitiveTopologyClass == MTLPrimitiveTopologyClassLine)
++	// A geometry shader can turn points and lines into triangles.
++	if (!isGeometryPipeline() && (_primitiveTopologyClass == MTLPrimitiveTopologyClassPoint || _primitiveTopologyClass == MTLPrimitiveTopologyClassLine))
+ 		needed.removeAll({ MVKRenderStateFlag::CullMode, MVKRenderStateFlag::FrontFace });
+ 	if (_primitiveTopologyClass == MTLPrimitiveTopologyClassPoint || _primitiveTopologyClass == MTLPrimitiveTopologyClassTriangle)
+ 		needed.remove(MVKRenderStateFlag::LineWidth);
+@@ -1320,6 +1324,14 @@ static bool usesConstantColor(MVKRenderStateFlags dynamic, const VkPipelineColor
+             _mtlVertexBuffers.set(vbIdx);
+             _vkVertexBuffers.set(pVKVB->binding);
+             _vkVertexBindingStrides[pVKVB->binding] = pVKVB->stride;
++            _vkVertexBindingInstanceSteps[pVKVB->binding] = pVKVB->inputRate == VK_VERTEX_INPUT_RATE_INSTANCE ? 2 : 0;
++        }
++    }
++    if (const auto* divisors = mvkFindStructInChain<VkPipelineVertexInputDivisorStateCreateInfo>(pVI, VK_STRUCTURE_TYPE_PIPELINE_VERTEX_INPUT_DIVISOR_STATE_CREATE_INFO)) {
++        for (uint32_t i = 0; i < divisors->vertexBindingDivisorCount; i++) {
++            const auto& vbDiv = divisors->pVertexBindingDivisors[i];
++            if (vbDiv.binding < kMVKMaxBufferCount && _vkVertexBindingInstanceSteps[vbDiv.binding])
++                _vkVertexBindingInstanceSteps[vbDiv.binding] = vbDiv.divisor + 1;
+         }
+     }
+ 
+@@ -1664,6 +1676,15 @@ static void addCommonImplicitBuffersToShaderConfig(SPIRVToMSLConversionConfigura
+ 	return verifyImplicitBuffers(kMVKShaderStageVertex);
+ }
+ 
++static uint32_t getGeometryInvocations(const std::vector<uint32_t>& spirv) {
++	for (size_t i = 5; i < spirv.size() && (spirv[i] >> 16); i += spirv[i] >> 16) {
++		uint32_t op = spirv[i] & 0xffff;
++		if (op == spv::OpFunction) { break; }
++		if (op == spv::OpExecutionMode && i + 3 < spirv.size() && spirv[i + 2] == spv::ExecutionModeInvocations) { return spirv[i + 3]; }
++	}
++	return 1;
++}
++
+ static MSLShaderVariableFormat mvkMSLMeshVertexMemoryFormat(MTLVertexFormat f) {
+ 	switch (f) {
+ 		case MTLVertexFormatUChar:
+@@ -1831,6 +1852,12 @@ static MSLShaderVariableFormat mvkMSLMeshVertexMemoryFormat(MTLVertexFormat f) {
+ 	shaderConfig.options.mslOptions.for_mesh_pipeline = true;
+ 	shaderConfig.options.mslOptions.msl_version = getPhysicalDevice()->getMetalFeatures()->mslVersion;
+ 	shaderConfig.options.shouldFlipVertexY = false;
++	// The object function launches the geometry shader, so it needs to know its invocation count.
++	for (uint32_t i = 0; i < pCreateInfo->stageCount; i++) {
++		const auto& stage = pCreateInfo->pStages[i];
++		if (stage.stage == VK_SHADER_STAGE_GEOMETRY_BIT && stage.module)
++			shaderConfig.options.mslOptions.geometry_invocations = getGeometryInvocations(((MVKShaderModule*)stage.module)->getSPIRV());
++	}
+ 	// Apply per-stage robustness settings
+ 	shaderConfig.options.mslOptions.robust_buffer_access2 = shouldEnableRobustBufferAccess2(this, pCreateInfo, pVertexSS);
+ 	shaderConfig.options.mslOptions.robust_image_access2 = shouldEnableRobustImageAccess2(this, pCreateInfo, pVertexSS);
+@@ -1840,6 +1867,10 @@ static MSLShaderVariableFormat mvkMSLMeshVertexMemoryFormat(MTLVertexFormat f) {
+ 		shaderConfig.options.mslOptions.input_primitive_type = CompilerMSL::Options::PrimitiveTopology::TriangleStrip;
+ 	else if (mtlPrimitiveType == MTLPrimitiveTypeTriangle)
+ 		shaderConfig.options.mslOptions.input_primitive_type = CompilerMSL::Options::PrimitiveTopology::Triangles;
++	else if (mtlPrimitiveType == MTLPrimitiveTypeLineStrip)
++		shaderConfig.options.mslOptions.input_primitive_type = CompilerMSL::Options::PrimitiveTopology::LineStrip;
++	else if (mtlPrimitiveType == MTLPrimitiveTypeLine)
++		shaderConfig.options.mslOptions.input_primitive_type = CompilerMSL::Options::PrimitiveTopology::Lines;
+ 	else if (mtlPrimitiveType == MTLPrimitiveTypePoint)
+ 		shaderConfig.options.mslOptions.input_primitive_type = CompilerMSL::Options::PrimitiveTopology::Points;
+ 	else
+@@ -1885,6 +1916,10 @@ static MSLShaderVariableFormat mvkMSLMeshVertexMemoryFormat(MTLVertexFormat f) {
+ 		shaderConfig.options.mslOptions.input_primitive_type = CompilerMSL::Options::PrimitiveTopology::TriangleStrip;
+ 	else if (mtlPrimitiveType == MTLPrimitiveTypeTriangle)
+ 		shaderConfig.options.mslOptions.input_primitive_type = CompilerMSL::Options::PrimitiveTopology::Triangles;
++	else if (mtlPrimitiveType == MTLPrimitiveTypeLineStrip)
++		shaderConfig.options.mslOptions.input_primitive_type = CompilerMSL::Options::PrimitiveTopology::LineStrip;
++	else if (mtlPrimitiveType == MTLPrimitiveTypeLine)
++		shaderConfig.options.mslOptions.input_primitive_type = CompilerMSL::Options::PrimitiveTopology::Lines;
+ 	else if (mtlPrimitiveType == MTLPrimitiveTypePoint)
+ 		shaderConfig.options.mslOptions.input_primitive_type = CompilerMSL::Options::PrimitiveTopology::Points;
+ 	else
+@@ -3237,6 +3272,7 @@ void serialize(Archive & archive, CompilerMSL::Options& opt) {
+ 				opt.shader_index_buffer_index,
+ 				opt.shader_patch_input_buffer_index,
+ 				opt.draw_info_index,
++				opt.geometry_invocations,
+ 				opt.xfb_buffer_index,
+ 				opt.texture_offset_buffer_index,
+ 				opt.shader_input_wg_index,
+diff --git a/MoltenVK/MoltenVK/GPUObjects/MVKPixelFormats.mm b/MoltenVK/MoltenVK/GPUObjects/MVKPixelFormats.mm
+index cdc72f3..b85c3a7 100644
+--- a/MoltenVK/MoltenVK/GPUObjects/MVKPixelFormats.mm
++++ b/MoltenVK/MoltenVK/GPUObjects/MVKPixelFormats.mm
+@@ -1513,7 +1513,6 @@
+ 	kMVKVkFormatFeatureFlagsTexRead     = (VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_BIT |
+ 										   VK_FORMAT_FEATURE_2_TRANSFER_SRC_BIT |
+ 										   VK_FORMAT_FEATURE_2_TRANSFER_DST_BIT |
+-										   VK_FORMAT_FEATURE_2_HOST_IMAGE_TRANSFER_BIT |
+ 										   VK_FORMAT_FEATURE_2_BLIT_SRC_BIT),
+ 	kMVKVkFormatFeatureFlagsTexFilter   = (VK_FORMAT_FEATURE_2_SAMPLED_IMAGE_FILTER_LINEAR_BIT),
+ 	kMVKVkFormatFeatureFlagsTexWrite    = (VK_FORMAT_FEATURE_2_STORAGE_IMAGE_BIT |
+diff --git a/MoltenVK/MoltenVK/Layers/MVKExtensions.def b/MoltenVK/MoltenVK/Layers/MVKExtensions.def
+index cf7b1e9..384ac4a 100644
+--- a/MoltenVK/MoltenVK/Layers/MVKExtensions.def
++++ b/MoltenVK/MoltenVK/Layers/MVKExtensions.def
+@@ -137,6 +137,7 @@ MVK_EXTENSION(EXT_debug_marker,                         EXT_DEBUG_MARKER,
+ MVK_EXTENSION(EXT_debug_report,                         EXT_DEBUG_REPORT,                         INSTANCE, 10.11,  8.0,  1.0)
+ MVK_EXTENSION(EXT_debug_utils,                          EXT_DEBUG_UTILS,                          INSTANCE, 10.11,  8.0,  1.0)
+ MVK_EXTENSION(EXT_depth_clip_control,                   EXT_DEPTH_CLIP_CONTROL,                   DEVICE,   10.11,  8.0,  1.0)
++MVK_EXTENSION(EXT_depth_clip_enable,                    EXT_DEPTH_CLIP_ENABLE,                    DEVICE,   10.11,  11.0,  1.0)
+ MVK_EXTENSION(EXT_descriptor_indexing,                  EXT_DESCRIPTOR_INDEXING,                  DEVICE,   10.11,  8.0,  1.0)
+ MVK_EXTENSION(EXT_extended_dynamic_state,               EXT_EXTENDED_DYNAMIC_STATE,               DEVICE,   10.11,  8.0,  1.0)
+ MVK_EXTENSION(EXT_extended_dynamic_state2,              EXT_EXTENDED_DYNAMIC_STATE_2,             DEVICE,   10.11,  8.0,  1.0)
+diff --git a/MoltenVK/MoltenVK/OS/MTLRenderPipelineDescriptor+MoltenVK.h b/MoltenVK/MoltenVK/OS/MTLRenderPipelineDescriptor+MoltenVK.h
+index 2c8283f..46f775b 100644
+--- a/MoltenVK/MoltenVK/OS/MTLRenderPipelineDescriptor+MoltenVK.h
++++ b/MoltenVK/MoltenVK/OS/MTLRenderPipelineDescriptor+MoltenVK.h
+@@ -59,6 +59,9 @@
+ @interface MTLMeshRenderPipelineDescriptor (MoltenVK)
+ 
+ @property(nonatomic, readwrite) MTLPrimitiveTopologyClass inputPrimitiveTopologyMVK;
++@property(nonatomic, readwrite) NSUInteger sampleMaskMVK;
++@property(nonatomic, readwrite, getter=isLogicOperationEnabledMVK) BOOL logicOperationEnabledMVK;
++@property(nonatomic, readwrite) NSUInteger logicOperationMVK;
+ 
+ @end
+ 
+diff --git a/MoltenVK/MoltenVK/OS/MTLRenderPipelineDescriptor+MoltenVK.m b/MoltenVK/MoltenVK/OS/MTLRenderPipelineDescriptor+MoltenVK.m
+index 131362b..a004b34 100644
+--- a/MoltenVK/MoltenVK/OS/MTLRenderPipelineDescriptor+MoltenVK.m
++++ b/MoltenVK/MoltenVK/OS/MTLRenderPipelineDescriptor+MoltenVK.m
+@@ -90,6 +90,20 @@ - (void)setLogicOperationMVK: (NSUInteger)op {
+ 
+ #if MVK_XCODE_14
+ 
++#if MVK_USE_METAL_PRIVATE_API
++@interface MTLMeshRenderPipelineDescriptor ()
++
++@property(nonatomic, readwrite) NSUInteger sampleMask;
++@property(nonatomic, readwrite) float sampleCoverage;
++
++- (BOOL)isLogicOperationEnabled;
++- (void)setLogicOperationEnabled: (BOOL)enable;
++- (MTLLogicOperation)logicOperation;
++- (void)setLogicOperation: (MTLLogicOperation)op;
++
++@end
++#endif
++
+ @implementation MTLMeshRenderPipelineDescriptor (MoltenVK)
+ 
+ -(MTLPrimitiveTopologyClass) inputPrimitiveTopologyMVK {
+@@ -99,6 +113,54 @@ -(MTLPrimitiveTopologyClass) inputPrimitiveTopologyMVK {
+ -(void) setInputPrimitiveTopologyMVK: (MTLPrimitiveTopologyClass) topology {
+ }
+ 
++-(NSUInteger) sampleMaskMVK {
++#if MVK_USE_METAL_PRIVATE_API
++	if ( [self respondsToSelector: @selector(sampleMask)] ) { return self.sampleMask; }
++#endif
++	return 0xFFFFFFFFFFFFFFFFULL;
++}
++
++-(void) setSampleMaskMVK: (NSUInteger) mask {
++#if MVK_USE_METAL_PRIVATE_API
++	if ([self respondsToSelector: @selector(setSampleMask:)]) { self.sampleMask = mask; }
++#endif
++}
++
++- (BOOL)isLogicOperationEnabledMVK {
++#if MVK_USE_METAL_PRIVATE_API
++	if ([self respondsToSelector:@selector(isLogicOperationEnabled)]) {
++		return [self isLogicOperationEnabled];
++	}
++#endif
++	return NO;
++}
++
++- (void)setLogicOperationEnabledMVK: (BOOL)enable {
++#if MVK_USE_METAL_PRIVATE_API
++	if ([self respondsToSelector:@selector(setLogicOperationEnabled:)]) {
++		[self setLogicOperationEnabled: enable];
++	}
++#endif
++}
++
++- (NSUInteger)logicOperationMVK {
++#if MVK_USE_METAL_PRIVATE_API
++	if ([self respondsToSelector:@selector(logicOperation)]) {
++		return [self logicOperation];
++	}
++#endif
++	return 3 /* MTLLogicOperationCopy */;
++}
++
++- (void)setLogicOperationMVK: (NSUInteger)op {
++#if MVK_USE_METAL_PRIVATE_API
++	if ([self respondsToSelector:@selector(setLogicOperation:)]) {
++		[self setLogicOperation: (MTLLogicOperation)op];
++	}
++#endif
++}
++
++
+ @end
+ 
+ #endif
+diff --git a/MoltenVK/MoltenVK/Vulkan/vulkan.mm b/MoltenVK/MoltenVK/Vulkan/vulkan.mm
+index 198b847..8dbfb99 100644
+--- a/MoltenVK/MoltenVK/Vulkan/vulkan.mm
++++ b/MoltenVK/MoltenVK/Vulkan/vulkan.mm
+@@ -4128,7 +4128,10 @@ MVK_PUBLIC_VULKAN_SYMBOL void vkCmdSetDepthClampEnableEXT(
+ 	VkBool32                                    depthClampEnable) {
+ 
+     MVKTraceVulkanCallStart();
+-	MVKAddCmd(SetDepthClipEnable, commandBuffer, !depthClampEnable);
++	// With VK_EXT_depth_clip_enable, clipping is controlled separately by vkCmdSetDepthClipEnableEXT().
++	if (!MVKCommandBuffer::getMVKCommandBuffer(commandBuffer)->getEnabledExtensions().vk_EXT_depth_clip_enable.enabled) {
++		MVKAddCmd(SetDepthClipEnable, commandBuffer, !depthClampEnable);
++	}
+     MVKTraceVulkanCallEnd();
+ }
+ 

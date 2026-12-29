@@ -1,0 +1,500 @@
+diff --git a/server/render_worker.c b/server/render_worker.c
+index 58b116c..dc21cef 100644
+--- a/server/render_worker.c
++++ b/server/render_worker.c
+@@ -30,6 +30,8 @@
+ #include <errno.h>
+ #include <fcntl.h>
+ #include <signal.h>
++#include <stdint.h>
++#include <time.h>
+ #include <sys/types.h>
+ #include <sys/wait.h>
+ #ifdef ENABLE_RENDER_SERVER_WORKER_THREAD
+@@ -57,6 +59,8 @@ struct render_worker {
+ #endif
+    bool destroyed;
+    bool reaped;
++   /* when render_worker_destroy asked it to end (CLOCK_MONOTONIC ns) */
++   uint64_t term_ns;
+ 
+    struct list_head head;
+ 
+@@ -424,9 +428,38 @@ render_worker_jail_drain_sigchld_fd(struct render_worker_jail *jail)
+    return true;
+ }
+ 
++#ifndef ENABLE_RENDER_SERVER_WORKER_THREAD
++#define RENDER_WORKER_TERM_GRACE_NS (100ull * 1000 * 1000)
++
++static uint64_t
++render_worker_now_ns(void)
++{
++   struct timespec ts;
++   clock_gettime(CLOCK_MONOTONIC, &ts);
++   return (uint64_t)ts.tv_sec * 1000000000ull + (uint64_t)ts.tv_nsec;
++}
++
++/* kill to make sure a worker that was asked to end exits in finite time */
++static void
++render_worker_jail_kill_overdue(struct render_worker_jail *jail)
++{
++   const uint64_t now = render_worker_now_ns();
++   list_for_each_entry (struct render_worker, worker, &jail->workers, head) {
++      if (worker->destroyed && !worker->reaped && worker->term_ns &&
++          now - worker->term_ns >= RENDER_WORKER_TERM_GRACE_NS) {
++         kill(worker->pid, SIGKILL);
++         worker->term_ns = 0;
++      }
++   }
++}
++#endif
++
+ bool
+ render_worker_jail_reap_workers(struct render_worker_jail *jail)
+ {
++#ifndef ENABLE_RENDER_SERVER_WORKER_THREAD
++   render_worker_jail_kill_overdue(jail);
++#endif
+    if (!render_worker_jail_drain_sigchld_fd(jail))
+       return false;
+ 
+@@ -608,9 +641,15 @@ render_worker_destroy(struct render_worker_jail *jail, struct render_worker *wor
+    thrd_join(worker->thread, NULL);
+    worker->reaped = true;
+ #else
+-   /* kill to make sure the worker exits in finite time */
+-   if (!worker->reaped)
+-      kill(worker->pid, SIGKILL);
++   /* Ask first, so the worker can mark its rings as dead for the guest.
++    * No waiting here: a caller that ends many workers in a row would pay
++    * for each one.  One that does not go is killed by
++    * render_worker_jail_kill_overdue. */
++   if (!worker->reaped) {
++      render_worker_jail_kill_overdue(jail);
++      worker->term_ns = render_worker_now_ns();
++      kill(worker->pid, SIGTERM);
++   }
+ #endif
+ 
+    worker->destroyed = true;
+diff --git a/src/meson.build b/src/meson.build
+index d79cf2b..d6e5399 100644
+--- a/src/meson.build
++++ b/src/meson.build
+@@ -116,6 +116,7 @@ neptune_sources = [
+    'neptune/npt_heap12.c',
+    'neptune/npt_library.c',
+    'neptune/npt_profile.c',
++   'neptune/npt_overrides_d3d11_create.c',
+    'neptune/npt_overrides_d3d11_fence.c',
+    'neptune/npt_overrides_d3d11_query.c',
+    'neptune/npt_queue.c',
+diff --git a/src/neptune/npt_context.c b/src/neptune/npt_context.c
+index eec0f73..d8428de 100644
+--- a/src/neptune/npt_context.c
++++ b/src/neptune/npt_context.c
+@@ -65,6 +65,8 @@ npt_resource_free(struct npt_resource *res)
+ {
+    switch (res->fd_type) {
+    case VIRGL_RESOURCE_FD_SHM:
++      if (res->u.data)
++         npt_ring_term_slots_drop_range(res->u.data, res->size);
+       if (res->u.data && !res->iov_owned)
+          munmap(res->u.data, res->size);
+       if (res->u.fd >= 0)
+@@ -147,6 +149,7 @@ npt_context_init_dispatch(struct npt_context *ctx)
+    d->idxgiresource1_dispatch_overrides = &npt_idxgiresource1_overrides;
+    d->id3d11device_dispatch_overrides = &npt_id3d11device_overrides;
+    d->id3d11device1_dispatch_overrides = &npt_id3d11device1_overrides;
++   d->id3d11device3_dispatch_overrides = &npt_id3d11device3_overrides;
+    d->id3d11device5_dispatch_overrides = &npt_id3d11device5_overrides;
+    d->id3d11fence_dispatch_overrides = &npt_id3d11fence_overrides;
+    d->id3d12device_dispatch_overrides = &npt_id3d12device_overrides;
+@@ -1263,6 +1266,10 @@ npt_context_destroy(struct npt_context *ctx)
+     * mid-teardown. */
+    npt_context_ring_monitor_fini(ctx);
+ 
++   /* The guest may still be waiting on these rings (the context was taken
++    * away from under it): tell it now instead of leaving it to time out. */
++   npt_ring_mark_all_fatal();
++
+    /* Context destruction is single-threaded; no ring_mutex needed. */
+    list_for_each_entry_safe (struct npt_ring, ring, &ctx->rings, head) {
+       npt_ring_stop(ring);
+diff --git a/src/neptune/npt_feedback.c b/src/neptune/npt_feedback.c
+index 1ff2e62..50fea35 100644
+--- a/src/neptune/npt_feedback.c
++++ b/src/neptune/npt_feedback.c
+@@ -7,6 +7,7 @@
+  */
+ 
+ #include "npt_feedback.h"
++#include "npt_ring.h"
+ 
+ #include <inttypes.h>
+ #include <stdatomic.h>
+@@ -159,6 +160,8 @@ npt_feedback_register_locked(struct npt_context *ctx,
+        * Clear type-specific fields so a stale resolve from the
+        * previous registration can't leak through. */
+       npt_feedback_clear_pending_locked(ctx, entry);
++      npt_ring_term_slot_remove(entry->term_slot);
++      entry->term_slot = NULL;
+       entry->type = type;
+       entry->fb_res_id = fb_res_id;
+       entry->fb_offset = fb_offset;
+@@ -208,6 +211,7 @@ npt_feedback_unregister(struct npt_context *ctx, uint64_t obj_id)
+    if (e) {
+       struct npt_feedback_entry *entry = e->data;
+       npt_feedback_clear_pending_locked(ctx, entry);
++      npt_ring_term_slot_remove(entry->term_slot);
+       _mesa_hash_table_remove(st->table, e);
+       free(entry);
+    }
+@@ -505,6 +509,12 @@ npt_feedback_fence_register(struct npt_context *ctx,
+     * Signal-driven poll updates the slot in place.  host_obj is
+     * resolved lazily on first Signal. */
+    entry->persistent = true;
++   /* If this process is told to end, the guest's blocking wait on this
++    * fence has to end too. */
++   entry->term_slot = npt_feedback_slot_ptr(
++      npt_context_get_resource(ctx, fb_res_id), fb_offset,
++      sizeof(struct npt_d3d11_fence_feedback_slot));
++   npt_ring_term_slot_add(entry->term_slot);
+    npt_feedback_state_unlock(ctx);
+ }
+ 
+diff --git a/src/neptune/npt_feedback.h b/src/neptune/npt_feedback.h
+index c78e7a3..aa9b0f0 100644
+--- a/src/neptune/npt_feedback.h
++++ b/src/neptune/npt_feedback.h
+@@ -96,6 +96,8 @@ struct npt_feedback_entry {
+    bool pending;
+    bool rewound;
+    struct list_head pending_head;
++   /* Fence slot handed to npt_ring_term_slot_add, NULL if none. */
++   void *term_slot;
+ };
+ 
+ /* Per-context feedback state, embedded in npt_context.  One mutex
+diff --git a/src/neptune/npt_overrides.h b/src/neptune/npt_overrides.h
+index 9f2809f..9b65e52 100644
+--- a/src/neptune/npt_overrides.h
++++ b/src/neptune/npt_overrides.h
+@@ -21,6 +21,22 @@ extern struct npt_dispatch_id3d11device1_overrides npt_id3d11device1_overrides;
+ extern struct npt_dispatch_id3d11device5_overrides npt_id3d11device5_overrides;
+ extern struct npt_dispatch_id3d11fence_overrides npt_id3d11fence_overrides;
+ 
++/* Resource Creates: an IMMUTABLE resource that arrives without its data is
++ * created DEFAULT, as the guest uploads into it afterwards
++ * (npt_overrides_d3d11_create.c). */
++#define NPT_DECLARE_CREATE_OVERRIDE(iface, method)                            \
++   HRESULT npt_override_##iface##_##method(                                   \
++      struct npt_dispatch_context *ctx,                                       \
++      struct npt_command_##iface##_##method *args,                            \
++      PFN_##iface##_##method original)
++NPT_DECLARE_CREATE_OVERRIDE(ID3D11Device, CreateBuffer);
++NPT_DECLARE_CREATE_OVERRIDE(ID3D11Device, CreateTexture1D);
++NPT_DECLARE_CREATE_OVERRIDE(ID3D11Device, CreateTexture2D);
++NPT_DECLARE_CREATE_OVERRIDE(ID3D11Device, CreateTexture3D);
++NPT_DECLARE_CREATE_OVERRIDE(ID3D11Device3, CreateTexture2D1);
++NPT_DECLARE_CREATE_OVERRIDE(ID3D11Device3, CreateTexture3D1);
++extern struct npt_dispatch_id3d11device3_overrides npt_id3d11device3_overrides;
++
+ /* ID3D12Device: the shared-HANDLE rejections plus the FEATURE_LEVELS blob
+  * repack (npt_overrides_d3d12_device.c). */
+ extern struct npt_dispatch_id3d12device_overrides npt_id3d12device_overrides;
+diff --git a/src/neptune/npt_overrides_d3d11_create.c b/src/neptune/npt_overrides_d3d11_create.c
+new file mode 100644
+index 0000000..28bdcf2
+--- /dev/null
++++ b/src/neptune/npt_overrides_d3d11_create.c
+@@ -0,0 +1,40 @@
++/*
++ * SPDX-License-Identifier: MIT
++ *
++ * The guest cannot marshal pInitialData, so it creates every resource
++ * without it and follows up with an UpdateSubresource.  For an IMMUTABLE
++ * resource that is a GPU write the host library was promised would never
++ * happen: DXMT skips hazard tracking for IMMUTABLE resources, so a later
++ * read is not fenced behind the upload and may still see the zero-filled
++ * contents.  Create those as DEFAULT.  The guest answers GetDesc from its
++ * own copy, so the application still sees IMMUTABLE.
++ */
++
++#include "npt_overrides.h"
++
++#include "neptune-protocol/npt_protocol_host_id3d11device.h"
++
++#define NPT_CREATE_OVERRIDE(iface, method, desc_type, in, out)                \
++   HRESULT npt_override_##iface##_##method(                                   \
++      struct npt_dispatch_context *ctx,                                       \
++      struct npt_command_##iface##_##method *args,                            \
++      PFN_##iface##_##method original)                                        \
++   {                                                                          \
++      (void)ctx;                                                              \
++      desc_type desc;                                                         \
++      const desc_type *pDesc = args->in;                                      \
++      if (pDesc && !args->pInitialData &&                                     \
++          pDesc->Usage == D3D11_USAGE_IMMUTABLE) {                            \
++         desc = *pDesc;                                                       \
++         desc.Usage = D3D11_USAGE_DEFAULT;                                    \
++         pDesc = &desc;                                                       \
++      }                                                                       \
++      return original(args->_self, pDesc, args->pInitialData, args->out);     \
++   }
++
++NPT_CREATE_OVERRIDE(ID3D11Device, CreateBuffer, D3D11_BUFFER_DESC, pDesc, ppBuffer)
++NPT_CREATE_OVERRIDE(ID3D11Device, CreateTexture1D, D3D11_TEXTURE1D_DESC, pDesc, ppTexture1D)
++NPT_CREATE_OVERRIDE(ID3D11Device, CreateTexture2D, D3D11_TEXTURE2D_DESC, pDesc, ppTexture2D)
++NPT_CREATE_OVERRIDE(ID3D11Device, CreateTexture3D, D3D11_TEXTURE3D_DESC, pDesc, ppTexture3D)
++NPT_CREATE_OVERRIDE(ID3D11Device3, CreateTexture2D1, D3D11_TEXTURE2D_DESC1, pDesc1, ppTexture2D)
++NPT_CREATE_OVERRIDE(ID3D11Device3, CreateTexture3D1, D3D11_TEXTURE3D_DESC1, pDesc1, ppTexture3D)
+diff --git a/src/neptune/npt_overrides_shared_handle.c b/src/neptune/npt_overrides_shared_handle.c
+index e5999e1..024415a 100644
+--- a/src/neptune/npt_overrides_shared_handle.c
++++ b/src/neptune/npt_overrides_shared_handle.c
+@@ -131,6 +131,10 @@ struct npt_dispatch_idxgiresource1_overrides npt_idxgiresource1_overrides = {
+ };
+ 
+ struct npt_dispatch_id3d11device_overrides npt_id3d11device_overrides = {
++   .CreateBuffer = npt_override_ID3D11Device_CreateBuffer,
++   .CreateTexture1D = npt_override_ID3D11Device_CreateTexture1D,
++   .CreateTexture2D = npt_override_ID3D11Device_CreateTexture2D,
++   .CreateTexture3D = npt_override_ID3D11Device_CreateTexture3D,
+    .OpenSharedResource = reject_ID3D11Device_OpenSharedResource,
+ };
+ 
+@@ -139,6 +143,11 @@ struct npt_dispatch_id3d11device1_overrides npt_id3d11device1_overrides = {
+    .OpenSharedResourceByName = reject_ID3D11Device1_OpenSharedResourceByName,
+ };
+ 
++struct npt_dispatch_id3d11device3_overrides npt_id3d11device3_overrides = {
++   .CreateTexture2D1 = npt_override_ID3D11Device3_CreateTexture2D1,
++   .CreateTexture3D1 = npt_override_ID3D11Device3_CreateTexture3D1,
++};
++
+ struct npt_dispatch_id3d11device5_overrides npt_id3d11device5_overrides = {
+    .OpenSharedFence = reject_ID3D11Device5_OpenSharedFence,
+ };
+diff --git a/src/neptune/npt_renderer.c b/src/neptune/npt_renderer.c
+index b7ff91f..916ed94 100644
+--- a/src/neptune/npt_renderer.c
++++ b/src/neptune/npt_renderer.c
+@@ -18,6 +18,7 @@
+ #include "npt_context.h"
+ #include "npt_library.h"
+ #include "npt_profile.h"
++#include "npt_ring.h"
+ 
+ struct npt_renderer_state {
+    const struct npt_renderer_callbacks *cbs;
+@@ -154,6 +155,7 @@ npt_renderer_init(UNUSED uint32_t flags, const struct npt_renderer_callbacks *cb
+ 
+    npt_state.cbs = cbs;
+    npt_state.initialized = true;
++   npt_ring_install_term_handler();
+ 
+    npt_log("Neptune renderer initialized");
+ 
+diff --git a/src/neptune/npt_ring.c b/src/neptune/npt_ring.c
+index 0f56d73..f60c08a 100644
+--- a/src/neptune/npt_ring.c
++++ b/src/neptune/npt_ring.c
+@@ -17,6 +17,7 @@
+ 
+ #if defined(__APPLE__)
+ #include <pthread.h>
++#include <signal.h>
+ #include <sys/qos.h>
+ #endif
+ #endif
+@@ -60,6 +61,127 @@ npt_ring_init_extra(struct npt_ring *ring, const struct npt_ring_layout *layout)
+    extra->region = npt_region_make_relative(&layout->extra);
+ }
+ 
++/* Status words of the live rings, for npt_ring_mark_all_fatal.  A guest
++ * waiting on a ring only gives up at once when it reads the FATAL bit;
++ * without it, it sits out several heartbeat periods.  The table is
++ * lock-free so a signal handler can walk it. */
++#define NPT_RING_FATAL_SLOTS 256
++static _Atomic(uintptr_t) npt_ring_fatal_slots[NPT_RING_FATAL_SLOTS];
++
++static void
++npt_ring_fatal_slot_swap(volatile atomic_uint *status, bool add)
++{
++   const uintptr_t from = add ? 0 : (uintptr_t)status;
++   const uintptr_t to = add ? (uintptr_t)status : 0;
++   for (unsigned i = 0; i < NPT_RING_FATAL_SLOTS; i++) {
++      uintptr_t expect = from;
++      if (atomic_compare_exchange_strong(&npt_ring_fatal_slots[i], &expect, to))
++         return;
++   }
++}
++
++/* Fence feedback slots the guest may be blocked on.  Its blocking fence
++ * wait looks only at the slot's completed value, never at a ring, so a
++ * FATAL ring alone leaves it waiting for ever.  Same rules as the ring
++ * table: lock-free, walked from a signal handler. */
++#define NPT_RING_TERM_SLOTS 2048
++static _Atomic(uintptr_t) npt_ring_term_slots[NPT_RING_TERM_SLOTS];
++
++void
++npt_ring_term_slot_add(void *slot)
++{
++   if (!slot)
++      return;
++   for (unsigned i = 0; i < NPT_RING_TERM_SLOTS; i++) {
++      uintptr_t expect = 0;
++      if (atomic_compare_exchange_strong(&npt_ring_term_slots[i], &expect,
++                                         (uintptr_t)slot))
++         return;
++   }
++}
++
++void
++npt_ring_term_slot_remove(void *slot)
++{
++   if (!slot)
++      return;
++   for (unsigned i = 0; i < NPT_RING_TERM_SLOTS; i++) {
++      uintptr_t expect = (uintptr_t)slot;
++      if (atomic_compare_exchange_strong(&npt_ring_term_slots[i], &expect, 0))
++         return;
++   }
++}
++
++/* The memory at [base, base + size) is about to go away. */
++void
++npt_ring_term_slots_drop_range(const void *base, size_t size)
++{
++   const uintptr_t lo = (uintptr_t)base;
++   for (unsigned i = 0; i < NPT_RING_TERM_SLOTS; i++) {
++      uintptr_t cur = atomic_load(&npt_ring_term_slots[i]);
++      if (cur >= lo && cur - lo < size)
++         atomic_compare_exchange_strong(&npt_ring_term_slots[i], &cur, 0);
++   }
++}
++
++/* Async-signal-safe: atomic loads and one atomic store or OR per entry.
++ * The fences go first and the rings follow at once, so a thread released
++ * from a fence wait finds its ring FATAL on the next use.  UINT64_MAX is
++ * the value D3D gives the fence of a removed device, and it satisfies
++ * every wait. */
++void
++npt_ring_mark_all_fatal(void)
++{
++   for (unsigned i = 0; i < NPT_RING_TERM_SLOTS; i++) {
++      _Atomic uint64_t *slot =
++         (_Atomic uint64_t *)atomic_load(&npt_ring_term_slots[i]);
++      if (slot)
++         atomic_store(slot, UINT64_MAX);
++   }
++   for (unsigned i = 0; i < NPT_RING_FATAL_SLOTS; i++) {
++      volatile atomic_uint *status =
++         (volatile atomic_uint *)atomic_load(&npt_ring_fatal_slots[i]);
++      if (status)
++         atomic_fetch_or(status, NPT_RING_STATUS_FATAL_BIT);
++   }
++}
++
++static struct sigaction npt_ring_prev_sigterm;
++
++static void
++npt_ring_sigterm(int sig)
++{
++   npt_ring_mark_all_fatal();
++   if (npt_ring_prev_sigterm.sa_handler != SIG_DFL &&
++       npt_ring_prev_sigterm.sa_handler != SIG_IGN &&
++       !(npt_ring_prev_sigterm.sa_flags & SA_SIGINFO)) {
++      npt_ring_prev_sigterm.sa_handler(sig);
++      return;
++   }
++   signal(sig, SIG_DFL);
++   raise(sig);
++}
++
++/* The process is told to end with SIGTERM: leave the FATAL bit in every
++ * ring first, so the guest side stops waiting at once. */
++void
++npt_ring_install_term_handler(void)
++{
++   struct sigaction sa;
++   memset(&sa, 0, sizeof(sa));
++   sa.sa_handler = npt_ring_sigterm;
++   sigemptyset(&sa.sa_mask);
++   sigaction(SIGTERM, &sa, &npt_ring_prev_sigterm);
++
++   /* A spawned process inherits the signal mask of the thread that spawned
++    * it, and the host starts us from a thread that blocks SIGTERM: without
++    * this the signal stays pending and the handler never runs. */
++   sigset_t set;
++   sigemptyset(&set);
++   sigaddset(&set, SIGTERM);
++   pthread_sigmask(SIG_UNBLOCK, &set, NULL);
++}
++
+ static void
+ npt_ring_init_buffer(struct npt_ring *ring, const struct npt_ring_layout *layout)
+ {
+@@ -209,6 +331,7 @@ void
+ npt_ring_destroy(struct npt_ring *ring)
+ {
+    list_del(&ring->head);
++   npt_ring_fatal_slot_swap(ring->control.status, false);
+ 
+    assert(!ring->started);
+    npt_profile_unregister_ring(ring);
+@@ -954,6 +1077,7 @@ npt_ring_create_from_cmd(struct npt_context *ctx,
+    }
+ 
+    ring->id = cmd->ring_id;
++   npt_ring_fatal_slot_swap(ring->control.status, true);
+ 
+    /* Arm the ring as monitored and stamp a first heartbeat before
+     * publishing it to ctx->rings, under the same lock the monitor thread
+diff --git a/src/neptune/npt_ring.h b/src/neptune/npt_ring.h
+index 24611b2..6f45bd1 100644
+--- a/src/neptune/npt_ring.h
++++ b/src/neptune/npt_ring.h
+@@ -171,6 +171,24 @@ npt_ring_create(const struct npt_ring_layout *layout,
+ void
+ npt_ring_destroy(struct npt_ring *ring);
+ 
++/* Set the FATAL status bit of every live ring of this process. */
++void
++npt_ring_mark_all_fatal(void);
++
++void
++npt_ring_install_term_handler(void);
++
++/* Fence feedback slots that npt_ring_mark_all_fatal completes before it
++ * marks the rings.  A slot must be removed before its memory goes. */
++void
++npt_ring_term_slot_add(void *slot);
++
++void
++npt_ring_term_slot_remove(void *slot);
++
++void
++npt_ring_term_slots_drop_range(const void *base, size_t size);
++
+ void
+ npt_ring_start(struct npt_ring *ring);
+ 
+diff --git a/src/venus/vkr_library.c b/src/venus/vkr_library.c
+index dc1f42c..de0a5b5 100644
+--- a/src/venus/vkr_library.c
++++ b/src/venus/vkr_library.c
+@@ -43,7 +43,10 @@ vkr_library_load(struct vulkan_library *lib)
+       return true;
+ 
+ #ifdef __APPLE__
+-   lib->handle = dlopen("libvulkan.dylib", RTLD_NOW | RTLD_LOCAL);
++   /* the driver shipped next to us (libexec/virgl_render_server), no loader needed */
++   lib->handle = dlopen("@loader_path/../lib/libMoltenVK.dylib", RTLD_NOW | RTLD_LOCAL);
++   if (!lib->handle)
++      lib->handle = dlopen("libvulkan.dylib", RTLD_NOW | RTLD_LOCAL);
+    if (lib->handle == NULL)
+       lib->handle = dlopen("libvulkan.1.dylib", RTLD_NOW | RTLD_LOCAL);
+    if (lib->handle == NULL)

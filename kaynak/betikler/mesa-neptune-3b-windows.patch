@@ -1,0 +1,584 @@
+Windows'un 3B sürücü kitaplığı (neptune_umd_arm64.dll) için yama.
+Kaynak: https://github.com/utmapp/mesa, 68b837cda82b83e4778f60dc40b471b0545ea9c3 (MIT)
+
+1. 3B açıkken uyutulan makine uyanınca ekran kartı bağlantısı kopar. Kitaplık
+   bunu programlara söylemiyor, aynı süreçte yeni bağlantı da kurmuyordu:
+   dwm.exe çöküyor, Windows Terminal kapanıyordu.
+   - Kopuk aygıtta oluşturma hatası "bellek bitti" değil "aygıt gitti" döner.
+   - Pencere sunumu ve doku oluşturma kopuk aygıtta başarılı görünmez.
+   - Yeni aygıt istenince kopan bağlantı bırakılır, yenisi kurulur; eski
+     nesneler kendi bağlantılarını kapanana kadar tutar.
+2. Mac'te llvm-mingw ile derlenebilmesi için derleme ayarları
+   (triton/meson.build, tritonPresent12.c).
+
+Derleme: meson setup ... -Dplatforms=windows -Dvulkan-drivers=virtio
+-Dgallium-drivers= -Dopengl=false -Dneptune=true -Dnpt_wine=false -Dnpt_umd=ddi
+-Dnpt_umd_version=100.6.101.58000 (hedef aarch64-w64-mingw32)
+
+diff --git a/src/virtio/neptune/npt_com.c b/src/virtio/neptune/npt_com.c
+index 0538191..e97d204 100644
+--- a/src/virtio/neptune/npt_com.c
++++ b/src/virtio/neptune/npt_com.c
+@@ -357,9 +357,10 @@ npt_com_destroy(struct npt_com_base *com)
+                              memory_order_relaxed);
+    const uint32_t device_refs =
+       atomic_load_explicit(&com->base.device_ref_holds, memory_order_relaxed);
++   struct npt_device *const held_dev = com->base.device;
+    free(com);
+    for (uint32_t i = 0; i < device_refs; i++)
+-      npt_device_release();
++      npt_device_release(held_dev);
+ }
+ 
+ /* Drop one wrapper-lifetime hold on `held` and propagate final
+@@ -785,7 +786,7 @@ npt_com_wrap_canonical(struct npt_device *dev,
+       }
+       /* A wrapper minted from a reply has no parent to ride on: it
+        * holds the device the way an entry point's wrapper does. */
+-      npt_device_acquire();
++      npt_device_ref(dev);
+       atomic_fetch_add_explicit(&com->base.device_ref_holds, 1,
+                                 memory_order_relaxed);
+       return com;
+@@ -1125,3 +1126,13 @@ npt_com_init(void)
+ {
+    NPT_CALL_ONCE(g_npt_com_init_state, npt_com_init_impl());
+ }
++
++/* Whether the host has dropped the context behind an object: its ring is
++ * marked FATAL (or its mapping is gone), so nothing sent there is run any
++ * more.  Reads one word of shared memory; cheap enough for every present. */
++bool
++npt_com_device_is_lost(void *self)
++{
++   struct npt_device *dev = self ? npt_com_self_device(self) : NULL;
++   return dev && dev->ring && npt_ring_is_lost(dev->ring);
++}
+diff --git a/src/virtio/neptune/npt_device.c b/src/virtio/neptune/npt_device.c
+index 5b561dd..e51e11f 100644
+--- a/src/virtio/neptune/npt_device.c
++++ b/src/virtio/neptune/npt_device.c
+@@ -264,7 +264,6 @@ npt_device_wrapper_cache_foreach(struct npt_device *dev,
+ static struct npt_device *g_npt_device;
+ static mtx_t g_npt_device_mutex;
+ static _Atomic int g_npt_device_mutex_inited;
+-static uint32_t g_npt_device_use_count;  /* protected by g_npt_device_mutex */
+ #endif
+ 
+ /* The host backend's workaround flags, read from the primary ring blob and
+@@ -504,8 +503,16 @@ npt_device_acquire(void)
+ }
+ 
+ void
+-npt_device_release(void)
++npt_device_ref(struct npt_device *dev)
+ {
++   (void)dev;
++   npt_device_acquire();
++}
++
++void
++npt_device_release(struct npt_device *dev)
++{
++   (void)dev;
+    if (npt_unixlib_ensure_init() != 0)
+       return;
+ 
+@@ -527,6 +534,14 @@ npt_device_acquire(void)
+                  mtx_init(&g_npt_device_mutex, mtx_plain));
+ 
+    mtx_lock(&g_npt_device_mutex);
++   /* The host dropped this device's context (GPU reset, or a VM resumed
++    * from a saved state): nothing created on it can work again, so a new
++    * D3D device needs a new context.  Existing wrappers keep the lost
++    * device through their own refs. */
++   if (g_npt_device && npt_ring_is_lost(g_npt_device->ring)) {
++      npt_log("npt_device_acquire: device lost, creating a new one");
++      g_npt_device = NULL;
++   }
+    if (!g_npt_device) {
+       g_npt_device = npt_device_create();
+       if (!g_npt_device) {
+@@ -534,36 +549,42 @@ npt_device_acquire(void)
+          return NULL;
+       }
+    }
+-   g_npt_device_use_count++;
+    struct npt_device *dev = g_npt_device;
++   dev->use_count++;
+    mtx_unlock(&g_npt_device_mutex);
+    return dev;
+ }
+ 
+ void
+-npt_device_release(void)
++npt_device_ref(struct npt_device *dev)
++{
++   mtx_lock(&g_npt_device_mutex);
++   dev->use_count++;
++   mtx_unlock(&g_npt_device_mutex);
++}
++
++void
++npt_device_release(struct npt_device *dev)
+ {
+    /* Defensive: release without a matching acquire would be a bug. */
+-   if (atomic_load(&g_npt_device_mutex_inited) != 2)
++   if (!dev || atomic_load(&g_npt_device_mutex_inited) != 2)
+       return;
+ 
+    mtx_lock(&g_npt_device_mutex);
+-   if (g_npt_device_use_count == 0) {
++   if (dev->use_count == 0) {
+       mtx_unlock(&g_npt_device_mutex);
+       return;
+    }
+-   struct npt_device *to_destroy = NULL;
+-   if (--g_npt_device_use_count == 0) {
+-      to_destroy = g_npt_device;
++   const bool last = --dev->use_count == 0;
++   if (last && g_npt_device == dev)
+       g_npt_device = NULL;
+-   }
+    mtx_unlock(&g_npt_device_mutex);
+ 
+    /* Destroy outside the singleton mutex: device_destroy walks the
+     * cache and tears down threads -- holding the mutex would deadlock
+     * a concurrent acquire mid-teardown. */
+-   if (to_destroy)
+-      npt_device_destroy(to_destroy);
++   if (last)
++      npt_device_destroy(dev);
+ }
+ 
+ #endif /* __WINE__ */
+diff --git a/src/virtio/neptune/npt_device.h b/src/virtio/neptune/npt_device.h
+index da420b8..ff61912 100644
+--- a/src/virtio/neptune/npt_device.h
++++ b/src/virtio/neptune/npt_device.h
+@@ -36,6 +36,10 @@ struct npt_wrapper_cache {
+ };
+ 
+ struct npt_device {
++   /* Acquire refs on this device (npt_device_acquire / npt_device_ref).
++    * Protected by the singleton mutex. */
++   uint32_t use_count;
++
+    struct npt_renderer *renderer;
+    /* Primary ring; fallback when TLS rings are disabled. */
+    struct npt_ring *ring;
+@@ -218,13 +222,19 @@ npt_device_wrapper_cache_foreach(struct npt_device *dev,
+  * Refcounted singleton.  Each top-level COM wrapper holds one
+  * acquire-ref (children ride parent-priv_ref coupling instead).
+  * Last release tears down the device.  NULL return = creation
+- * failure; subsequent acquires cannot fail.
++ * failure.  A device whose host context is gone is replaced: the next
++ * acquire builds a fresh one, and the lost one lives on until its own
++ * wrappers have released it.
+  */
+ struct npt_device *
+ npt_device_acquire(void);
+ 
++/* Another acquire-ref on a device the caller already keeps alive. */
++void
++npt_device_ref(struct npt_device *dev);
++
+ void
+-npt_device_release(void);
++npt_device_release(struct npt_device *dev);
+ 
+ bool
+ npt_device_is_shutting_down(const struct npt_device *dev);
+diff --git a/src/virtio/neptune/npt_entry_d3d11.c b/src/virtio/neptune/npt_entry_d3d11.c
+index 27baaa5..7d96861 100644
+--- a/src/virtio/neptune/npt_entry_d3d11.c
++++ b/src/virtio/neptune/npt_entry_d3d11.c
+@@ -97,7 +97,7 @@ npt_d3d11_create_device_internal(IDXGIAdapter *pAdapter,
+          npt_com_send_release(dev, (uint64_t)(uintptr_t)raw_device);
+       if (raw_context)
+          npt_com_send_release(dev, (uint64_t)(uintptr_t)raw_context);
+-      npt_device_release();
++      npt_device_release(dev);
+       return NPT_FAILED(hr) ? hr : NPT_E_FAIL;
+    }
+ 
+@@ -107,7 +107,7 @@ npt_d3d11_create_device_internal(IDXGIAdapter *pAdapter,
+    if (!device_wrapper) {
+       if (raw_context)
+          npt_com_send_release(dev, (uint64_t)(uintptr_t)raw_context);
+-      npt_device_release();
++      npt_device_release(dev);
+       return NPT_E_OUTOFMEMORY;
+    }
+    /* Counter so multiple entry-point calls collapsing onto one
+@@ -179,7 +179,7 @@ npt_d3d11on12_create_device_internal(IUnknown *pDevice,
+          npt_com_send_release(dev, (uint64_t)(uintptr_t)raw_device);
+       if (raw_context)
+          npt_com_send_release(dev, (uint64_t)(uintptr_t)raw_context);
+-      npt_device_release();
++      npt_device_release(dev);
+       return NPT_FAILED(hr) ? hr : NPT_E_FAIL;
+    }
+ 
+@@ -189,7 +189,7 @@ npt_d3d11on12_create_device_internal(IUnknown *pDevice,
+    if (!device_wrapper) {
+       if (raw_context)
+          npt_com_send_release(dev, (uint64_t)(uintptr_t)raw_context);
+-      npt_device_release();
++      npt_device_release(dev);
+       return NPT_E_OUTOFMEMORY;
+    }
+    atomic_fetch_add_explicit(
+@@ -260,7 +260,7 @@ npt_d3d11_create_device_and_swap_chain_internal(IDXGIAdapter *pAdapter,
+          npt_com_send_release(dev, (uint64_t)(uintptr_t)raw_device);
+       if (raw_context)
+          npt_com_send_release(dev, (uint64_t)(uintptr_t)raw_context);
+-      npt_device_release();
++      npt_device_release(dev);
+       return NPT_FAILED(hr) ? hr : NPT_E_FAIL;
+    }
+ 
+@@ -270,7 +270,7 @@ npt_d3d11_create_device_and_swap_chain_internal(IDXGIAdapter *pAdapter,
+    if (!device_wrapper) {
+       if (raw_context)
+          npt_com_send_release(dev, (uint64_t)(uintptr_t)raw_context);
+-      npt_device_release();
++      npt_device_release(dev);
+       return NPT_E_OUTOFMEMORY;
+    }
+    atomic_fetch_add_explicit(
+diff --git a/src/virtio/neptune/npt_entry_d3d12.c b/src/virtio/neptune/npt_entry_d3d12.c
+index 69aefb8..6bb844d 100644
+--- a/src/virtio/neptune/npt_entry_d3d12.c
++++ b/src/virtio/neptune/npt_entry_d3d12.c
+@@ -119,7 +119,7 @@ npt_d3d12_create_device_internal(IUnknown *pAdapter,
+        * own D3D11 fallback path. */
+       npt_log("D3D12CreateDevice: host advertises no D3D12 support "
+               "(caps=0x%08x)", dev->renderer->info.caps_flags);
+-      npt_device_release();
++      npt_device_release(dev);
+       return NPT_DXGI_ERROR_UNSUPPORTED;
+    }
+ 
+@@ -146,13 +146,13 @@ npt_d3d12_create_device_internal(IUnknown *pAdapter,
+    if (NPT_FAILED(hr) || (ppDevice && !raw)) {
+       if (raw)
+          npt_com_send_release(dev, (uint64_t)(uintptr_t)raw);
+-      npt_device_release();
++      npt_device_release(dev);
+       return NPT_FAILED(hr) ? hr : NPT_E_FAIL;
+    }
+ 
+    if (!ppDevice) {
+       /* Capability query succeeded; nothing was created. */
+-      npt_device_release();
++      npt_device_release(dev);
+       return hr;
+    }
+ 
+@@ -160,7 +160,7 @@ npt_d3d12_create_device_internal(IUnknown *pAdapter,
+       npt_com_get_or_wrap_or_release(dev, riid,
+                                      (uint64_t)(uintptr_t)raw, NULL);
+    if (!device_wrapper) {
+-      npt_device_release();
++      npt_device_release(dev);
+       return NPT_E_OUTOFMEMORY;
+    }
+    /* Counter so multiple entry-point calls collapsing onto one
+@@ -253,7 +253,7 @@ npt_D3D12SerializeRootSignature(
+        * size; the error window stays stack-sized (truncation ok). */
+       void *heap_blob = malloc(blob_size);
+       if (!heap_blob) {
+-         npt_device_release();
++         npt_device_release(dev);
+          return NPT_E_OUTOFMEMORY;
+       }
+       error_size = sizeof(stack_error);
+@@ -263,13 +263,13 @@ npt_D3D12SerializeRootSignature(
+       hr = finish_serialize(hr, heap_blob, blob_size,
+                             stack_error, error_size, ppBlob, ppErrorBlob);
+       free(heap_blob);
+-      npt_device_release();
++      npt_device_release(dev);
+       return hr;
+    }
+ 
+    hr = finish_serialize(hr, stack_blob, blob_size,
+                          stack_error, error_size, ppBlob, ppErrorBlob);
+-   npt_device_release();
++   npt_device_release(dev);
+    return hr;
+ }
+ 
+@@ -305,7 +305,7 @@ npt_D3D12SerializeVersionedRootSignature(
+    if (hr == NPT_E_NOT_SUFFICIENT_BUFFER && blob_size > 0) {
+       void *heap_blob = malloc(blob_size);
+       if (!heap_blob) {
+-         npt_device_release();
++         npt_device_release(dev);
+          return NPT_E_OUTOFMEMORY;
+       }
+       error_size = sizeof(stack_error);
+@@ -315,13 +315,13 @@ npt_D3D12SerializeVersionedRootSignature(
+       hr = finish_serialize(hr, heap_blob, blob_size,
+                             stack_error, error_size, ppBlob, ppErrorBlob);
+       free(heap_blob);
+-      npt_device_release();
++      npt_device_release(dev);
+       return hr;
+    }
+ 
+    hr = finish_serialize(hr, stack_blob, blob_size,
+                          stack_error, error_size, ppBlob, ppErrorBlob);
+-   npt_device_release();
++   npt_device_release(dev);
+    return hr;
+ }
+ 
+diff --git a/src/virtio/neptune/npt_entry_dxgi.c b/src/virtio/neptune/npt_entry_dxgi.c
+index 8a496e5..c3e5492 100644
+--- a/src/virtio/neptune/npt_entry_dxgi.c
++++ b/src/virtio/neptune/npt_entry_dxgi.c
+@@ -26,7 +26,7 @@ finish_create_dxgi_factory(struct npt_device *dev, const GUID *iid,
+    if (NPT_FAILED(call_hr) || !raw) {
+       if (raw)
+          npt_com_send_release(dev, (uint64_t)(uintptr_t)raw);
+-      npt_device_release();
++      npt_device_release(dev);
+       return NPT_FAILED(call_hr) ? call_hr : NPT_E_FAIL;
+    }
+    const uint64_t host_id = (uint64_t)(uintptr_t)raw;
+@@ -36,7 +36,7 @@ finish_create_dxgi_factory(struct npt_device *dev, const GUID *iid,
+    if (!wrapper) {
+       /* No ctor for either IID: drop the host ref get_or_wrap left held. */
+       npt_com_send_release(dev, host_id);
+-      npt_device_release();
++      npt_device_release(dev);
+       return NPT_E_OUTOFMEMORY;
+    }
+    atomic_fetch_add_explicit(
+diff --git a/src/virtio/neptune/npt_ring.c b/src/virtio/neptune/npt_ring.c
+index 9a31a09..0be55c7 100644
+--- a/src/virtio/neptune/npt_ring.c
++++ b/src/virtio/neptune/npt_ring.c
+@@ -1581,3 +1581,10 @@ npt_ring_destroy(struct npt_ring *ring)
+    npt_ring_stages_destroy(ring);
+    free(ring);
+ }
++
++bool
++npt_ring_is_lost(struct npt_ring *ring)
++{
++   return (npt_ring_load_status(ring) & NPT_RING_STATUS_FATAL_BIT) ||
++          (ring->renderer && npt_renderer_is_lost(ring->renderer));
++}
+diff --git a/src/virtio/neptune/npt_ring.h b/src/virtio/neptune/npt_ring.h
+index 4c3ae55..f96814e 100644
+--- a/src/virtio/neptune/npt_ring.h
++++ b/src/virtio/neptune/npt_ring.h
+@@ -337,6 +337,10 @@ npt_ring_create(struct npt_device *device,
+ void
+ npt_ring_destroy(struct npt_ring *ring);
+ 
++/* The host marked the ring FATAL, or its mapping was torn down. */
++bool
++npt_ring_is_lost(struct npt_ring *ring);
++
+ /* DLL_PROCESS_DETACH on a dynamic unload: free the per-thread stage key. */
+ void
+ npt_ring_unload(void);
+diff --git a/src/virtio/neptune/npt_swapchain.c b/src/virtio/neptune/npt_swapchain.c
+index a5cc7f6..eeb9b1f 100644
+--- a/src/virtio/neptune/npt_swapchain.c
++++ b/src/virtio/neptune/npt_swapchain.c
+@@ -1124,7 +1124,7 @@ npt_guest_swapchain_create(void *device_unknown,
+     * side effect of the wrapper graph pinning the device wrapper; make it a
+     * reference this object owns, so the device cannot be destroyed underneath a
+     * live swapchain no matter how the graph is refactored. */
+-   npt_device_acquire();
++   npt_device_ref(dev);
+    atomic_fetch_add_explicit(&com->base.device_ref_holds, 1,
+                              memory_order_relaxed);
+ 
+diff --git a/src/virtio/neptune/npt_swapchain12.c b/src/virtio/neptune/npt_swapchain12.c
+index 1b8ab22..bb1509d 100644
+--- a/src/virtio/neptune/npt_swapchain12.c
++++ b/src/virtio/neptune/npt_swapchain12.c
+@@ -1057,7 +1057,7 @@ npt_guest_swapchain12_create(void *queue_unknown,
+     * side effect of the wrapper graph pinning the device wrapper; make it a
+     * reference this object owns, so the device cannot be destroyed underneath a
+     * live swapchain no matter how the graph is refactored. */
+-   npt_device_acquire();
++   npt_device_ref(dev);
+    atomic_fetch_add_explicit(&com->base.device_ref_holds, 1,
+                              memory_order_relaxed);
+ 
+diff --git a/src/virtio/neptune/triton/meson.build b/src/virtio/neptune/triton/meson.build
+index 87b82e8..df0dadd 100644
+--- a/src/virtio/neptune/triton/meson.build
++++ b/src/virtio/neptune/triton/meson.build
+@@ -38,9 +38,9 @@ endif
+ # git_sha1.h supplies the source revision for the product version string.
+ umd_version_rc = import('windows').compile_resources(
+   files('neptune_umd.rc'),
+-  args : ['/dVER=' + umd_version,
+-          '/dVER_COMMA=' + ','.join(umd_version.split('.')),
+-          '/dVER_GIT_SHA1_H'],
++  args : ['-DVER=' + umd_version,
++          '-DVER_COMMA=' + ','.join(umd_version.split('.')),
++          '-DVER_GIT_SHA1_H'],
+   include_directories : inc_src,
+   depends : sha1_h,
+ )
+@@ -52,15 +52,14 @@ libneptune_umd = shared_library(
+          '../npt_entry_d3d12.c')],
+   include_directories : triton_incs,
+   dependencies : npt_deps,
+-  c_args : npt_c_args + ['/guard:cf'],
++  c_args : npt_c_args + ['-mguard=cf', '-include', 'stddef.h', '-Wno-error=missing-prototypes', '-Wno-missing-prototypes', '-ferror-limit=0', '-mms-bitfields'],
+   # d3d10umddi.h redeclares many D3D10_* numeric constants as file-scope
+   # `const UINT` variables on top of the #define forms in d3d10.h.  In C
+   # those have external linkage, so every TU that includes the umddi
+   # header emits an identical symbol and the linker raises LNK2005.
+   # Both definitions agree, so picking the first instance is safe.
+   # dxguid.lib provides the IID_ID3D11Device*/IID_ID3D11DeviceContext* GUIDs.
+-  link_args : ['/FORCE:MULTIPLE', '/IGNORE:4006', 'dxguid.lib',
+-               '/GUARD:CF'],
++  link_args : ['-Wl,--allow-multiple-definition', '-ldxguid', '-mguard=cf', '-static'],
+   vs_module_defs : 'neptune_umd.def',
+   name_prefix : '',
+   gnu_symbol_visibility : 'hidden',
+diff --git a/src/virtio/neptune/triton/triton.h b/src/virtio/neptune/triton/triton.h
+index 8956126..f3d1cca 100644
+--- a/src/virtio/neptune/triton/triton.h
++++ b/src/virtio/neptune/triton/triton.h
+@@ -17,6 +17,7 @@
+ #define COBJMACROS
+ 
+ #include <windows.h>
++#include <stdbool.h>
+ /* d3dkmthk.h declares DDI signatures whose return type is NTSTATUS;
+  * winternl.h is the standard user-mode source for that typedef. */
+ #include <winternl.h>
+@@ -263,12 +264,33 @@ static inline void tritonSetError(PTRITON_DEVICE pD, HRESULT hr)
+         pD->pUMCallbacks->pfnSetErrorCb(pD->hRTCoreLayer, hr);
+ }
+ 
++/* npt_com.c */
++bool npt_com_device_is_lost(void *self);
++
++/* The host dropped this device's context (a machine saved to disk and
++ * resumed, a renderer that died).  Commands and presents would vanish
++ * without an error, so the entry points that end a frame have to say it. */
++static inline BOOL tritonDeviceLost(PTRITON_DEVICE pD)
++{
++    return pD && pD->pDev1 && npt_com_device_is_lost(pD->pDev1);
++}
++
+ /* Create and Open DDIs may report only E_OUTOFMEMORY or
+  * D3DDDIERR_DEVICEREMOVED; the runtime treats any other code as a driver bug
+  * and removes the device.  E_OUTOFMEMORY is what the app's create then
+- * returns.  The runtime does not call the matching Destroy after either. */
++ * returns.  The runtime does not call the matching Destroy after either.
++ *
++ * A create that fails because the device is gone must say so: the desktop
++ * compositor starts over after a removed device but ends itself when it is
++ * told that memory ran out.  The transport reports a lost device with the
++ * DXGI codes, or as a failure with some other code, so ask the device. */
+ static inline void tritonSetCreateError(PTRITON_DEVICE pD, HRESULT hr)
+ {
++    if (hr == DXGI_ERROR_DEVICE_REMOVED || hr == DXGI_ERROR_DEVICE_HUNG ||
++        hr == DXGI_ERROR_DEVICE_RESET || tritonDeviceLost(pD) ||
++        (pD && pD->pDev1 &&
++         ID3D11Device1_GetDeviceRemovedReason(pD->pDev1) != S_OK))
++        hr = D3DDDIERR_DEVICEREMOVED;
+     tritonSetError(pD, hr == D3DDDIERR_DEVICEREMOVED ? hr : E_OUTOFMEMORY);
+ }
+ 
+diff --git a/src/virtio/neptune/triton/tritonDDI.c b/src/virtio/neptune/triton/tritonDDI.c
+index f012201..2536d46 100644
+--- a/src/virtio/neptune/triton/tritonDDI.c
++++ b/src/virtio/neptune/triton/tritonDDI.c
+@@ -845,6 +845,15 @@ static HRESULT APIENTRY tritonCreateDevice(D3D10DDI_HADAPTER hAdapter,
+         if (raw_dev) {
+             raw_ctx = (ID3D11DeviceContext *)InterlockedExchangePointer(
+                 (PVOID volatile *)&pAdapter->pCapsCtx, NULL);
++            if (npt_com_device_is_lost(raw_dev)) {
++                /* Snapshot from before the host context was lost. */
++                if (raw_ctx) ID3D11DeviceContext_Release(raw_ctx);
++                ID3D11Device_Release(raw_dev);
++                raw_ctx = NULL;
++                raw_dev = NULL;
++            }
++        }
++        if (raw_dev) {
+             hostLevel = pAdapter->CapsFeatureLevel;
+             TR_LOG("CreateDevice: adopting the caps-snapshot device (%p, host fl 0x%x)",
+                    (void *)raw_dev, (unsigned)pAdapter->CapsFeatureLevel);
+diff --git a/src/virtio/neptune/triton/tritonDxgi.c b/src/virtio/neptune/triton/tritonDxgi.c
+index 43541ff..84ecdab 100644
+--- a/src/virtio/neptune/triton/tritonDxgi.c
++++ b/src/virtio/neptune/triton/tritonDxgi.c
+@@ -622,6 +622,10 @@ tritonDxgiPresent(DXGI_DDI_ARG_PRESENT *pArgs)
+       tritonPresentUnlock(pD);
+    }
+    tritonPresentFlushAndGate(pD, TRUE /* arm */, !src->IsPresentable /* wait */);
++   if (!src->IsPresentable && tritonDeviceLost(pD)) {
++      InterlockedDecrement(&pD->presentInFlight);
++      return D3DDDIERR_DEVICEREMOVED;
++   }
+ 
+    /* DXGIDDICB_PRESENT (MSDN):
+     *   hSrcAllocation  the rendered back buffer to present (a flip-primary
+@@ -1339,6 +1343,10 @@ tritonDxgiPresent1(DXGI_DDI_ARG_PRESENT1 *pArgs)
+       tritonPresentUnlock(pD);
+    }
+    tritonPresentFlushAndGate(pD, TRUE /* arm */, !src->IsPresentable /* wait */);
++   if (!src->IsPresentable && tritonDeviceLost(pD)) {
++      InterlockedDecrement(&pD->presentInFlight);
++      return D3DDDIERR_DEVICEREMOVED;
++   }
+ 
+    DXGIDDICB_PRESENT cb;
+    memset(&cb, 0, sizeof(cb));
+diff --git a/src/virtio/neptune/triton/tritonPresent12.c b/src/virtio/neptune/triton/tritonPresent12.c
+index 5fc41fc..41330a9 100644
+--- a/src/virtio/neptune/triton/tritonPresent12.c
++++ b/src/virtio/neptune/triton/tritonPresent12.c
+@@ -508,7 +508,7 @@ t12Present(D3D12DDI_HCOMMANDLIST hList, D3D12DDI_HCOMMANDQUEUE hQueue,
+     if (src && src->pResource && !src->pCompanion && !src->CompanionFailed &&
+         q->pDev && (src->ResidencyOnlyAlloc || !src->hKMAllocation)) {
+         D3D12_RESOURCE_DESC desc;
+-        ID3D12Resource_GetDesc(src->pResource, &desc);
++        src->pResource->lpVtbl->GetDesc(src->pResource, &desc);
+         HRESULT hr = E_INVALIDARG;
+         BOOL resolvable = desc.SampleDesc.Count <= 1;
+         if (!resolvable) {
+diff --git a/src/virtio/neptune/triton/tritonResource.c b/src/virtio/neptune/triton/tritonResource.c
+index 6297e75..3da0cc0 100644
+--- a/src/virtio/neptune/triton/tritonResource.c
++++ b/src/virtio/neptune/triton/tritonResource.c
+@@ -251,6 +251,14 @@ tritonCreateResource(D3D10DDI_HDEVICE hDevice,
+     const BOOL needCompanion = presentOnly && !exportableShape;
+ 
+ 
++    /* Host creates report nothing back, so on a lost device they would all
++     * look like successes.  An app that draws only now and then learns that
++     * its device is gone from this create or not at all. */
++    if (tritonDeviceLost(pD)) {
++        tritonSetCreateError(pD, D3DDDIERR_DEVICEREMOVED);
++        return;
++    }
++
+     /* Top-level dimensions come from the mip-0 entry of pMipInfoList. */
+     if (pArgs->pMipInfoList) {
+         r->Width  = pArgs->pMipInfoList[0].TexelWidth;
+@@ -274,7 +282,7 @@ tritonCreateResource(D3D10DDI_HDEVICE hDevice,
+         if (ddiSupport == 0) {
+             TR_LOG("CreateResource: format %u has no host support; refused",
+                    (UINT)pArgs->Format);
+-            tritonSetError(pD, E_OUTOFMEMORY);
++            tritonSetCreateError(pD, E_OUTOFMEMORY);
+             return;
+         }
+     }

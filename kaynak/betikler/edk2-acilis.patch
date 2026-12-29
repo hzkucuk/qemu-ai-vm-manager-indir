@@ -1,0 +1,265 @@
+diff --git a/MdeModulePkg/Logo/Logo.c b/MdeModulePkg/Logo/Logo.c
+index 8ab874d..a0490da 100644
+--- a/MdeModulePkg/Logo/Logo.c
++++ b/MdeModulePkg/Logo/Logo.c
+@@ -13,6 +13,9 @@ SPDX-License-Identifier: BSD-2-Clause-Patent
+ #include <Protocol/HiiPackageList.h>
+ #include <Library/UefiBootServicesTableLib.h>
+ #include <Library/DebugLib.h>
++#include <Library/BmpSupportLib.h>
++#include <Library/MemoryAllocationLib.h>
++#include <Library/QemuFwCfgLib.h>
+ 
+ typedef struct {
+   EFI_IMAGE_ID                             ImageId;
+@@ -23,7 +26,19 @@ typedef struct {
+ 
+ EFI_HII_IMAGE_EX_PROTOCOL  *mHiiImageEx;
+ EFI_HII_HANDLE             mHiiHandle;
+-LOGO_ENTRY                 mLogos[] = {
++
++//
++// Logo given on the QEMU command line:
++//   -fw_cfg name=opt/org.qemuaivm/logo,file=<24 or 32 bit BMP>
++//
++#define FW_CFG_LOGO           "opt/org.qemuaivm/logo"
++#define FW_CFG_LOGO_MAX_SIZE  SIZE_16MB
++EFI_GRAPHICS_OUTPUT_BLT_PIXEL  *mFwCfgLogo;
++UINTN                          mFwCfgLogoSize;
++UINTN                          mFwCfgLogoWidth;
++UINTN                          mFwCfgLogoHeight;
++
++LOGO_ENTRY  mLogos[] = {
+   {
+     IMAGE_TOKEN (IMG_LOGO),
+     EdkiiPlatformLogoDisplayAttributeCenter,
+@@ -32,6 +47,48 @@ LOGO_ENTRY                 mLogos[] = {
+   }
+ };
+ 
++/**
++  Read the logo given on the QEMU command line. Anything wrong with it leaves
++  the built-in logo in place.
++**/
++STATIC
++VOID
++LoadFwCfgLogo (
++  VOID
++  )
++{
++  FIRMWARE_CONFIG_ITEM  Item;
++  UINTN                 Size;
++  VOID                  *Bmp;
++  RETURN_STATUS         Status;
++
++  Status = QemuFwCfgFindFile (FW_CFG_LOGO, &Item, &Size);
++  if (RETURN_ERROR (Status) || (Size == 0) || (Size > FW_CFG_LOGO_MAX_SIZE)) {
++    return;
++  }
++
++  Bmp = AllocatePool (Size);
++  if (Bmp == NULL) {
++    return;
++  }
++
++  QemuFwCfgSelectItem (Item);
++  QemuFwCfgReadBytes (Size, Bmp);
++  Status = TranslateBmpToGopBlt (
++             Bmp,
++             Size,
++             &mFwCfgLogo,
++             &mFwCfgLogoSize,
++             &mFwCfgLogoHeight,
++             &mFwCfgLogoWidth
++             );
++  if (RETURN_ERROR (Status) || (mFwCfgLogoWidth > MAX_UINT16) || (mFwCfgLogoHeight > MAX_UINT16)) {
++    mFwCfgLogo = NULL;
++  }
++
++  FreePool (Bmp);
++}
++
+ /**
+   Load a platform logo image and return its data and attributes.
+ 
+@@ -73,6 +130,17 @@ GetImage (
+   *Attribute = mLogos[Current].Attribute;
+   *OffsetX   = mLogos[Current].OffsetX;
+   *OffsetY   = mLogos[Current].OffsetY;
++  if (mFwCfgLogo != NULL) {
++    //
++    // The caller frees the bitmap.
++    //
++    Image->Flags  = 0;
++    Image->Width  = (UINT16)mFwCfgLogoWidth;
++    Image->Height = (UINT16)mFwCfgLogoHeight;
++    Image->Bitmap = AllocateCopyPool (mFwCfgLogoSize, mFwCfgLogo);
++    return Image->Bitmap == NULL ? EFI_OUT_OF_RESOURCES : EFI_SUCCESS;
++  }
++
+   return mHiiImageEx->GetImageEx (mHiiImageEx, mHiiHandle, mLogos[Current].ImageId, Image);
+ }
+ 
+@@ -104,6 +172,8 @@ InitializeLogo (
+   EFI_HII_DATABASE_PROTOCOL    *HiiDatabase;
+   EFI_HANDLE                   Handle;
+ 
++  LoadFwCfgLogo ();
++
+   Status = gBS->LocateProtocol (
+                   &gEfiHiiDatabaseProtocolGuid,
+                   NULL,
+diff --git a/MdeModulePkg/Logo/LogoDxe.inf b/MdeModulePkg/Logo/LogoDxe.inf
+index 41215d2..ad2e1fa 100644
+--- a/MdeModulePkg/Logo/LogoDxe.inf
++++ b/MdeModulePkg/Logo/LogoDxe.inf
+@@ -36,11 +36,15 @@
+ [Packages]
+   MdeModulePkg/MdeModulePkg.dec
+   MdePkg/MdePkg.dec
++  OvmfPkg/OvmfPkg.dec
+ 
+ [LibraryClasses]
+   UefiBootServicesTableLib
+   UefiDriverEntryPoint
+   DebugLib
++  BmpSupportLib
++  MemoryAllocationLib
++  QemuFwCfgLib
+ 
+ [Protocols]
+   gEfiHiiDatabaseProtocolGuid        ## CONSUMES
+diff --git a/OvmfPkg/Library/PlatformBmPrintScLib/StatusCodeHandler.c b/OvmfPkg/Library/PlatformBmPrintScLib/StatusCodeHandler.c
+index 2c2695b..e589893 100644
+--- a/OvmfPkg/Library/PlatformBmPrintScLib/StatusCodeHandler.c
++++ b/OvmfPkg/Library/PlatformBmPrintScLib/StatusCodeHandler.c
+@@ -102,6 +102,14 @@ HandleStatusCode (
+     return EFI_SUCCESS;
+   }
+ 
++  //
++  // Quiet boot: keep the logo on the screen. If nothing boots, the platform
++  // boot manager says so itself; only a Secure Boot rejection is told here.
++  //
++  if ((Value == mLoadPrep) || (Value == mStartPrep)) {
++    return EFI_SUCCESS;
++  }
++
+   //
+   // Ignore status codes that are not reported by the same containing module.
+   //
+@@ -127,6 +135,12 @@ HandleStatusCode (
+     return EFI_INVALID_PARAMETER;
+   }
+ 
++  if ((((EFI_RETURN_STATUS_EXTENDED_DATA *)Data)->ReturnStatus != EFI_SECURITY_VIOLATION) &&
++      ((Value != mLoadFail) || (((EFI_RETURN_STATUS_EXTENDED_DATA *)Data)->ReturnStatus != EFI_ACCESS_DENIED)))
++  {
++    return EFI_SUCCESS;
++  }
++
+   //
+   // Get the number of the Boot#### option that the status code applies to.
+   //
+diff --git a/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c b/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c
+index 3edb92f..27972d0 100644
+--- a/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c
++++ b/OvmfPkg/Library/PlatformBootManagerLib/BdsPlatform.c
+@@ -1835,6 +1835,15 @@ PlatformBootManagerWaitCallback (
+ 
+   TimeoutInitial = PcdGet16 (PcdPlatformBootTimeOut);
+ 
++  //
++  // Quiet boot: no progress bar under the logo unless the boot menu is asked
++  // for on the QEMU command line. ESC and F2 work either way.
++  //
++  QemuFwCfgSelectItem (QemuFwCfgItemBootMenu);
++  if (QemuFwCfgRead16 () == 0) {
++    return;
++  }
++
+   //
+   // If PcdPlatformBootTimeOut is set to zero, then we consider
+   // that no progress update should be enacted (since we'd only
+diff --git a/OvmfPkg/Library/PlatformBootManagerLibLight/PlatformBm.c b/OvmfPkg/Library/PlatformBootManagerLibLight/PlatformBm.c
+index 2c24c65..a41d3a9 100644
+--- a/OvmfPkg/Library/PlatformBootManagerLibLight/PlatformBm.c
++++ b/OvmfPkg/Library/PlatformBootManagerLibLight/PlatformBm.c
+@@ -16,6 +16,7 @@
+ #include <Library/PcdLib.h>
+ #include <Library/PlatformBmPrintScLib.h>
+ #include <Library/QemuBootOrderLib.h>
++#include <Library/QemuFwCfgLib.h>
+ #include <Library/QemuFwCfgSimpleParserLib.h>
+ #include <Library/TpmPlatformHierarchyLib.h>
+ #include <Library/UefiBootManagerLib.h>
+@@ -1074,6 +1075,15 @@ PlatformBootManagerWaitCallback (
+ 
+   TimeoutInitial = PcdGet16 (PcdPlatformBootTimeOut);
+ 
++  //
++  // Quiet boot: no progress bar under the logo unless the boot menu is asked
++  // for on the QEMU command line. ESC and F2 work either way.
++  //
++  QemuFwCfgSelectItem (QemuFwCfgItemBootMenu);
++  if (QemuFwCfgRead16 () == 0) {
++    return;
++  }
++
+   //
+   // If PcdPlatformBootTimeOut is set to zero, then we consider
+   // that no progress update should be enacted.
+diff --git a/OvmfPkg/Library/PlatformBootManagerLibLight/PlatformBootManagerLib.inf b/OvmfPkg/Library/PlatformBootManagerLibLight/PlatformBootManagerLib.inf
+index 9e89556..13b8957 100644
+--- a/OvmfPkg/Library/PlatformBootManagerLibLight/PlatformBootManagerLib.inf
++++ b/OvmfPkg/Library/PlatformBootManagerLibLight/PlatformBootManagerLib.inf
+@@ -45,6 +45,7 @@
+   PcdLib
+   PlatformBmPrintScLib
+   QemuBootOrderLib
++  QemuFwCfgLib
+   QemuFwCfgSimpleParserLib
+   QemuLoadImageLib
+   ReportStatusCodeLib
+diff --git a/OvmfPkg/VirtioGpuDxe/DriverBinding.c b/OvmfPkg/VirtioGpuDxe/DriverBinding.c
+index 80eac08..8ede95d 100644
+--- a/OvmfPkg/VirtioGpuDxe/DriverBinding.c
++++ b/OvmfPkg/VirtioGpuDxe/DriverBinding.c
+@@ -12,6 +12,7 @@
+ #include <Library/DevicePathLib.h>
+ #include <Library/MemoryAllocationLib.h>
+ #include <Library/PrintLib.h>
++#include <Library/QemuFwCfgLib.h>
+ #include <Library/UefiBootServicesTableLib.h>
+ #include <Library/UefiLib.h>
+ #include <Protocol/ComponentName2.h>
+@@ -1046,6 +1047,17 @@ VirtioGpuEntryPoint (
+   IN EFI_SYSTEM_TABLE  *SystemTable
+   )
+ {
++  FIRMWARE_CONFIG_ITEM  Item;
++  UINTN                 Size;
++
++  //
++  // The virtio-ramfb cards show ramfb until the guest OS drives the virtio-gpu
++  // function. Driving both here would resize the display under the logo.
++  //
++  if (!RETURN_ERROR (QemuFwCfgFindFile ("etc/ramfb", &Item, &Size))) {
++    return EFI_UNSUPPORTED;
++  }
++
+   return EfiLibInstallDriverBindingComponentName2 (
+            ImageHandle,
+            SystemTable,
+diff --git a/OvmfPkg/VirtioGpuDxe/VirtioGpu.inf b/OvmfPkg/VirtioGpuDxe/VirtioGpu.inf
+index 7e929fd..ac80616 100644
+--- a/OvmfPkg/VirtioGpuDxe/VirtioGpu.inf
++++ b/OvmfPkg/VirtioGpuDxe/VirtioGpu.inf
+@@ -34,6 +34,7 @@
+   DevicePathLib
+   MemoryAllocationLib
+   PrintLib
++  QemuFwCfgLib
+   UefiBootServicesTableLib
+   UefiDriverEntryPoint
+   UefiLib

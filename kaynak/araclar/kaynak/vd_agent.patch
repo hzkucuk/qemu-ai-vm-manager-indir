@@ -1,0 +1,30 @@
+vd_agent 9c573c97545db8a58f1cc115f40073ea493bb356 (spice-common 05c0c268, spice-protocol ce0c4211) üstüne; llvm-mingw 20261215, zlib 1.3.1, libpng 1.6.50 ile derlenir.
+diff --git a/CMakeLists.txt b/CMakeLists.txt
+index da554fd..c511928 100644
+--- a/CMakeLists.txt
++++ b/CMakeLists.txt
+@@ -121,7 +121,7 @@ target_link_libraries(vdagent
+ )
+ 
+ add_executable(vdservice
+-    common/stdint.h
++    common/stdint-eski.h
+     common/vdcommon.cpp
+     common/vdcommon.h
+     common/vdlog.cpp
+diff --git a/common/stdint.h b/common/stdint-eski.h
+similarity index 100%
+rename from common/stdint.h
+rename to common/stdint-eski.h
+diff --git a/common/vdcommon.h b/common/vdcommon.h
+index c846a7b..808de33 100644
+--- a/common/vdcommon.h
++++ b/common/vdcommon.h
+@@ -23,6 +23,7 @@
+ #endif
+ 
+ #include <errno.h>
++#include <new>
+ #include <windows.h>
+ #include "spice/vd_agent.h"
+ #include "vdlog.h"

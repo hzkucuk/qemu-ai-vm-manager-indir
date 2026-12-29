@@ -1,0 +1,32 @@
+--- a/src/mesa/state_tracker/st_extensions.c
++++ b/src/mesa/state_tracker/st_extensions.c
+@@ -495,7 +495,8 @@
+       screen->caps.fs_face_is_integer_sysval;
+ 
+    /* GL_ARB_get_program_binary */
+-   if (screen->get_disk_shader_cache && screen->get_disk_shader_cache(screen))
++   if (DETECT_OS_WINDOWS ||
++       (screen->get_disk_shader_cache && screen->get_disk_shader_cache(screen)))
+       c->NumProgramBinaryFormats = 1;
+    /* GL_ARB_gl_spirv */
+    if (screen->caps.gl_spirv &&
+--- a/src/mesa/state_tracker/st_shader_cache.c
++++ b/src/mesa/state_tracker/st_shader_cache.c
+@@ -35,7 +35,17 @@
+ void
+ st_get_program_binary_driver_blake3(struct gl_context *ctx, uint8_t *blake3)
+ {
++#if DETECT_OS_WINDOWS
++   /* There is no disk cache here to take the key from: use this DLL and the GPU. */
++   blake3_hasher hash;
++   const char *renderer = ctx->screen->get_name(ctx->screen);
++   _mesa_blake3_init(&hash);
++   disk_cache_get_function_identifier(st_get_program_binary_driver_blake3, &hash);
++   _mesa_blake3_update(&hash, renderer, strlen(renderer));
++   _mesa_blake3_final(&hash, blake3);
++#else
+    disk_cache_compute_key(ctx->Cache, NULL, 0, blake3);
++#endif
+ }
+ 
+ static void

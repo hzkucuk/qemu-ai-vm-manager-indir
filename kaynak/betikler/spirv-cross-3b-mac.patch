@@ -1,0 +1,426 @@
+diff --git a/spirv_msl.cpp b/spirv_msl.cpp
+index 2b29111..e8329b3 100644
+--- a/spirv_msl.cpp
++++ b/spirv_msl.cpp
+@@ -1934,12 +1934,15 @@ void CompilerMSL::emit_mesh_wrapper()
+ 
+ 	if (execution.model == ExecutionModelVertex)
+ 	{
+-		auto out_var_type = get_variable_data_type(get<SPIRVariable>(stage_out_var_id));
+-
+-		// Emit the payload struct
++		// Emit the payload struct. The geometry shader may expect other outputs, so keep the shared part first.
+ 		statement("struct Payload");
+ 		begin_scope();
+-		statement(join(type_to_glsl(out_var_type), " vertices[", std::to_string(vertex_count_in_primitive(msl_options.input_primitive_type)), "];"));
++		statement("uint primitiveID;");
++		if (stage_out_var_id)
++		{
++			auto out_var_type = get_variable_data_type(get<SPIRVariable>(stage_out_var_id));
++			statement(join(type_to_glsl(out_var_type), " vertices[", std::to_string(vertex_count_in_primitive(msl_options.input_primitive_type)), "];"));
++		}
+ 		end_scope(";");
+ 
+ 		// Emit struct with info about the draw call.
+@@ -1951,9 +1954,20 @@ void CompilerMSL::emit_mesh_wrapper()
+ 		statement("int64_t indexBuffer;");
+ 		statement("uint32_t vertexStrides[31];");
+ 		statement("uint8_t topoStrip;");
++		statement("int32_t firstVertex;");
++		statement("uint32_t firstInstance;");
++		statement("uint32_t instanceSteps[31];");
+ 
+ 		end_scope(";");
+ 
++		// Per-instance bindings store one more than their divisor. Zero means per-vertex.
++		statement("static inline uint spvFetchIndex(constant DrawInfo *drawInfo, uint binding, uint vertexIndex, uint instance)");
++		begin_scope();
++		statement("uint step = drawInfo->instanceSteps[binding];");
++		statement("if (step == 0) return vertexIndex;");
++		statement("return drawInfo->firstInstance + (step > 1 ? instance / (step - 1) : 0);");
++		end_scope();
++
+ 		// Object entry point.
+ 		statement("[[object]]  void ", execution.name, "(object_data Payload &payload [[payload]], mesh_grid_properties meshGridProperties, constant DrawInfo *drawInfo [[buffer(", std::to_string(get_msl_options().draw_info_index),")]],");
+ 
+@@ -1988,67 +2002,47 @@ void CompilerMSL::emit_mesh_wrapper()
+ 
+ 		begin_scope();
+ 
+-		if (msl_options.input_primitive_type == Options::PrimitiveTopology::TriangleStrip)
+-		{
+-			statement("int startingIndex = positionInGrid.x;");
+-			statement("int vertexCount = 3;");
+-		}
+-		else if (msl_options.input_primitive_type == Options::PrimitiveTopology::Triangles)
+-		{
+-			statement("int startingIndex = positionInGrid.x;");
+-			statement("if (drawInfo->topoStrip) startingIndex *= 3;");
+-			statement("int vertexCount = 3;");
+-		}
+-		else if (msl_options.input_primitive_type == Options::PrimitiveTopology::Lines)
+-		{
+-			statement("int startingIndex = positionInGrid.x;");
+-			statement("if (drawInfo->topoStrip) startingIndex *= 2;");
+-			statement("int vertexCount = 2;");
+-		}
+-		else if (msl_options.input_primitive_type == Options::PrimitiveTopology::LineStrip)
+-		{
+-			statement("int startingIndex = positionInGrid.x;");
+-			statement("int vertexCount = 2;");
+-		}
+-		else if (msl_options.input_primitive_type == Options::PrimitiveTopology::Points)
+-		{
+-			statement("int startingIndex = positionInGrid.x;");
+-			statement("int vertexCount = 1;");
+-		}
+-		else
+-		{
++		// The topology can change within its class at draw time, so strip or list comes from the draw call.
++		int vertex_count = vertex_count_in_primitive(msl_options.input_primitive_type);
++		if (vertex_count == 0)
+ 			SPIRV_CROSS_THROW("Input primitive type not supported");
+-		}
++		statement("const int vertexCount = ", vertex_count, ";");
++		statement("const int startingIndex = drawInfo->topoStrip ? positionInGrid.x : positionInGrid.x * vertexCount;");
++		// Odd triangles of a strip are wound the other way around.
++		statement("const bool oddTriangle = vertexCount == 3 && drawInfo->topoStrip && (positionInGrid.x & 1);");
+ 
+-		statement("int instanceIndex = positionInGrid.y;");
++		statement("int instanceIndex = positionInGrid.y + drawInfo->firstInstance;");
++		statement("payload.primitiveID = positionInGrid.x;");
+ 
+ 		statement("for (int i = 0; i < vertexCount; ++i)");
+ 		begin_scope();
+ 		statement("uint vertexIndex;");
++		statement("int corner = startingIndex + (oddTriangle && i > 0 ? 3 - i : i);");
+ 
+ 		statement("if (drawInfo->indexed)");
+ 		begin_scope();
+ 
+ 		statement(R"END(
+ 		if (drawInfo->indexSize == 1) {
+-			vertexIndex = ((constant uchar *)drawInfo->indexBuffer)[startingIndex + i];
++			vertexIndex = ((constant uchar *)drawInfo->indexBuffer)[corner];
+ 			if (vertexIndex == 0xff) {
+ 				return;
+ 			}
+ 		} else if (drawInfo->indexSize == 2) {
+-			vertexIndex = ((constant ushort *)drawInfo->indexBuffer)[startingIndex + i];
++			vertexIndex = ((constant ushort *)drawInfo->indexBuffer)[corner];
+ 			if (vertexIndex == 0xffff) {
+ 				return;
+ 			}
+ 		} else {
+-			vertexIndex = ((constant uint *)drawInfo->indexBuffer)[startingIndex + i];
++			vertexIndex = ((constant uint *)drawInfo->indexBuffer)[corner];
+ 			if (vertexIndex == 0xffffffff) {
+ 				return;
+ 			}
+ 		})END");
+ 
+ 		end_scope();
+-		statement("else vertexIndex = startingIndex + i;");
++		statement("else vertexIndex = corner;");
++		statement("vertexIndex += drawInfo->firstVertex;");
+ 
+ 		if (stage_in_var_id)
+ 		{
+@@ -2099,7 +2093,8 @@ void CompilerMSL::emit_mesh_wrapper()
+ 			    "*(device " + packed + component + " *)(vb" +
+ 			    std::to_string(variable.binding) + " + " +
+ 			    std::to_string(variable.offset) +
+-			    " + vertexIndex * drawInfo->vertexStrides[" +
++			    " + spvFetchIndex(drawInfo, " + std::to_string(variable.binding) +
++			    ", vertexIndex, positionInGrid.y) * drawInfo->vertexStrides[" +
+ 			    std::to_string(variable.binding) + "])";
+ 
+ 			auto loaded_type = parent_type;
+@@ -2136,7 +2131,7 @@ void CompilerMSL::emit_mesh_wrapper()
+ 			statement(to_name(var.self), " = ", load_string, ";");
+ 		});
+ 
+-		statement("payload.vertices[i] = ", execution.name, "(");
++		statement(stage_out_var_id ? "payload.vertices[i] = " : "", execution.name, "(");
+ 		bool need_comma = false;
+ 		if (stage_in_var_id)
+ 		{
+@@ -2161,8 +2156,11 @@ void CompilerMSL::emit_mesh_wrapper()
+ 
+ 		for (auto &resource : resources)
+ 		{
+-			statement(need_comma ? ", " : "", resource.name);
+-			need_comma = true;
++			for (auto &argument : get_mesh_pipeline_call_arguments(resource))
++			{
++				statement(need_comma ? ", " : "", argument);
++				need_comma = true;
++			}
+ 		}
+ 		ir.for_each_typed_id<SPIRVariable>([&](uint32_t var_id, SPIRVariable &var)
+ 		{
+@@ -2177,8 +2175,13 @@ void CompilerMSL::emit_mesh_wrapper()
+ 					need_comma = true;
+ 					break;
+ 				}
++				case BuiltInBaseVertex: {
++					statement(need_comma ? ", " : "", "drawInfo->firstVertex");
++					need_comma = true;
++					break;
++				}
+ 				case BuiltInBaseInstance: {
+-					statement(need_comma ? ", " : "", "0");
++					statement(need_comma ? ", " : "", "drawInfo->firstInstance");
+ 					need_comma = true;
+ 					break;
+ 				}
+@@ -2199,7 +2202,7 @@ void CompilerMSL::emit_mesh_wrapper()
+ 
+ 		end_scope();
+ 
+-		statement("meshGridProperties.set_threadgroups_per_grid(uint3(1, 1, 1));");
++		statement("meshGridProperties.set_threadgroups_per_grid(uint3(", msl_options.geometry_invocations, ", 1, 1));");
+ 
+ 		end_scope();
+ 	}
+@@ -2210,25 +2213,28 @@ void CompilerMSL::emit_mesh_wrapper()
+ 		// Emit the payload struct
+ 		statement("struct Payload");
+ 		begin_scope();
++		statement("uint primitiveID;");
+ 		statement("struct");
+ 		begin_scope();
+ 
+ 		statement("struct ");
+ 		begin_scope();
+ 
+-		auto &ib_var = get<SPIRVariable>(stage_in_var_id);
+-		auto &ib_type = get_variable_data_type(ib_var);
+-
+-		msl_options.for_mesh_pipeline = false;
+-		int i = 0;
+-		for (auto &member : ib_type.member_types)
++		// The geometry shader may read nothing from the vertex shader.
++		if (stage_in_var_id)
+ 		{
+-			auto type = get<SPIRType>(member);
+-			auto parent = get<SPIRType>(type.parent_type);
+-			emit_struct_member(ib_type, type.parent_type, i);
+-			i++;
++			auto &ib_type = get_variable_data_type(get<SPIRVariable>(stage_in_var_id));
++
++			msl_options.for_mesh_pipeline = false;
++			int i = 0;
++			for (auto &member : ib_type.member_types)
++			{
++				auto type = get<SPIRType>(member);
++				emit_struct_member(ib_type, type.parent_type, i);
++				i++;
++			}
++			msl_options.for_mesh_pipeline = true;
+ 		}
+-		msl_options.for_mesh_pipeline = true;
+ 
+ 		int vertex_count = get_primitive_vertex_count();
+ 
+@@ -2254,12 +2260,15 @@ void CompilerMSL::emit_mesh_wrapper()
+ 		statement(mesh_arguments);
+ 		msl_options.for_mesh_pipeline = true;
+ 
+-		statement("uint lid [[thread_index_in_threadgroup]], uint tid [[threadgroup_position_in_grid]])");
++		statement("uint lid [[thread_index_in_threadgroup]], uint3 tid [[threadgroup_position_in_grid]])");
+ 
+ 		begin_scope();
+ 
+-		auto in_var_type = get_variable_data_type(get<SPIRVariable>(stage_in_var_id));
+-		statement(type_to_glsl(in_var_type), " ", to_name(stage_in_var_id), ";");
++		if (stage_in_var_id)
++		{
++			auto in_var_type = get_variable_data_type(get<SPIRVariable>(stage_in_var_id));
++			statement(type_to_glsl(in_var_type), " ", to_name(stage_in_var_id), ";");
++		}
+ 
+ 		statement("const unsigned long vertexCount = ", vertex_count,";");
+ 		statement("for (unsigned long i = 0; i < vertexCount; ++i)");
+@@ -2280,13 +2289,18 @@ void CompilerMSL::emit_mesh_wrapper()
+ 			if (is_hidden_variable(var, true))
+ 				return;
+ 
++			// These belong to the primitive, not to its vertices. They are passed as arguments.
++			auto builtin = BuiltIn(get_decoration(id, DecorationBuiltIn));
++			if (is_builtin_variable(var) && (builtin == BuiltInPrimitiveId || builtin == BuiltInInvocationId))
++				return;
++
+ 			statement("if (i < sizeof(", name, ") / sizeof(", name, "[0]))");
+ 			statement("\t", name, "[i] = out.", name, ";");
+ 		});
+ 
+ 		end_scope();
+ 
+-		statement(join(execution.name, "(outputMesh, ", to_name(stage_in_var_id)));
++		statement(join(execution.name, "(outputMesh", stage_in_var_id ? join(", ", to_name(stage_in_var_id)) : ""));
+ 
+ 		if (msl_options.argument_buffers)
+ 		{
+@@ -2303,7 +2317,19 @@ void CompilerMSL::emit_mesh_wrapper()
+ 		auto resources = get_sorted_entry_point_args(false);
+ 
+ 		for (auto &resource : resources)
+-			statement(", ", resource.name);
++			for (auto &argument : get_mesh_pipeline_call_arguments(resource))
++				statement(", ", argument);
++
++		ir.for_each_typed_id<SPIRVariable>([&](uint32_t var_id, SPIRVariable &var) {
++			if (var.storage != StorageClassInput || !is_builtin_variable(var) ||
++			    !interface_variable_exists_in_entry_point(var.self) || is_hidden_variable(var, true))
++				return;
++			auto builtin = BuiltIn(get_decoration(var_id, DecorationBuiltIn));
++			if (builtin == BuiltInPrimitiveId)
++				statement(", payload.primitiveID");
++			else if (builtin == BuiltInInvocationId)
++				statement(", tid.x");
++		});
+ 
+ 		statement(");");
+ 		end_scope();
+@@ -6871,10 +6897,13 @@ void CompilerMSL::emit_custom_templates()
+ 
+ 			statement("void EmitVertex()");
+ 			begin_scope();
+-			if (options.vertex.flip_vert_y)
++			if (options.vertex.flip_vert_y || options.vertex.fixup_clipspace)
+ 			{
+ 				statement("V v = vertexData;");
+-				statement("v.gl_Position.y = -v.gl_Position.y; // Invert Y-axis for Metal");
++				if (options.vertex.fixup_clipspace)
++					statement("v.gl_Position.z = (v.gl_Position.z + v.gl_Position.w) * 0.5; // Adjust clip-space for Metal");
++				if (options.vertex.flip_vert_y)
++					statement("v.gl_Position.y = -v.gl_Position.y; // Invert Y-axis for Metal");
+ 				statement("meshOut.set_vertex(currentVertex++, v);");
+ 			}
+ 			else
+@@ -6884,9 +6913,11 @@ void CompilerMSL::emit_custom_templates()
+ 			statement("currentVertexInPrimitive++;");
+ 			statement("if (currentVertexInPrimitive >= VperP())");
+ 			begin_scope();
++			// Odd triangles of an output strip are wound the other way around.
++			statement("const int swap = T == metal::topology::triangle && !(currentVertexInPrimitive & 1);");
+ 			statement("if (T == metal::topology::triangle) meshOut.set_index(currentIndex++, currentVertex-3);");
+-			statement("if (T == metal::topology::triangle || T == metal::topology::line) meshOut.set_index(currentIndex++, currentVertex-2);");
+-			statement("meshOut.set_index(currentIndex++, currentVertex-1);");
++			statement("if (T == metal::topology::triangle || T == metal::topology::line) meshOut.set_index(currentIndex++, currentVertex-2+swap);");
++			statement("meshOut.set_index(currentIndex++, currentVertex-1-swap);");
+ 			statement("meshOut.set_primitive(currentPrimitive++, primitiveData);");
+ 			end_scope();
+ 			end_scope();
+@@ -10197,9 +10228,33 @@ void CompilerMSL::access_chain_internal_append_index(std::string &expr, uint32_t
+ 			bool is_runtime_array = is_runtime_size_array(*type);
+ 			bool is_fixed_array = is_array(*type) && !is_runtime_array;
+ 
+-			if (is_runtime_array || (is_fixed_array && !index_is_literal))
++			// The outermost dimension of an array of buffers indexes descriptors, not buffer contents.
++			// The byte size of a buffer says nothing about it.
++			auto &var_type = get_variable_data_type(*var);
++			bool is_descriptor_array = is_array(var_type) && type->self == var_type.self &&
++			                           type->array.size() == var_type.array.size();
++
++			if (!is_descriptor_array && (is_runtime_array || (is_fixed_array && !index_is_literal)))
+ 			{
+ 				string count_expr = get_robust_buffer_array_length(*type, var->self);
++
++				// Sizes of an array of buffers are stored per element: pick the element this chain goes through.
++				if (is_array(var_type))
++				{
++					size_t begin = expr.find('['), end = begin;
++					int depth = 0;
++					for (; end < expr.size(); end++)
++					{
++						if (expr[end] == '[')
++							depth++;
++						else if (expr[end] == ']' && --depth == 0)
++							break;
++					}
++					string size_name = to_buffer_size_expression(var->self);
++					size_t at = count_expr.find(size_name);
++					if (begin != string::npos && end < expr.size() && at != string::npos)
++						count_expr.insert(at + size_name.size(), expr.substr(begin, end - begin + 1));
++				}
+ 				string idx_expr = to_unpacked_expression(index, register_expression_read);
+ 
+ 				// Create clamped index: min(idx, max(count - 1, 0))
+@@ -13338,13 +13393,15 @@ void CompilerMSL::emit_function_prototype(SPIRFunction &func, const Bitset &)
+ 		{
+ 			auto output_primitives = execution.output_primitives;
+ 			if (!output_primitives) output_primitives = execution.output_vertices - 2;
+-			decl += "mesh_stream_t::mesh_t spvMeshOut, ";
++			decl += "mesh_stream_t::mesh_t spvMeshOut";
+ 		}
+ 
+-		if (msl_options.argument_buffers)
+-			decl += entry_point_args_argument_buffer(!func.arguments.empty());
+-		else
+-			decl += entry_point_args_classic(!func.arguments.empty());
++		string entry_point_args = msl_options.argument_buffers ?
++		                              entry_point_args_argument_buffer(!func.arguments.empty()) :
++		                              entry_point_args_classic(!func.arguments.empty());
++		if (execution.model == ExecutionModelGeometry && (!entry_point_args.empty() || !func.arguments.empty()))
++			decl += ", ";
++		decl += entry_point_args;
+ 
+ 		if (msl_subgroup_size_id && msl_subgroup_size_id != builtin_subgroup_size_id)
+ 		{
+@@ -14956,7 +15013,8 @@ void CompilerMSL::emit_fixup()
+ 
+ 		if (is_vertex_like_shader() && !qual_pos_var_name.empty())
+ 		{
+-			if (options.vertex.fixup_clipspace)
++			// In a mesh pipeline, the position is final only when the geometry shader emits it.
++			if (options.vertex.fixup_clipspace && !msl_options.for_mesh_pipeline)
+ 				statement(qual_pos_var_name, ".z = (", qual_pos_var_name, ".z + ", qual_pos_var_name,
+ 						  ".w) * 0.5;       // Adjust clip-space for Metal");
+ 
+@@ -16527,6 +16585,22 @@ const MSLConstexprSampler *CompilerMSL::find_constexpr_sampler(uint32_t id) cons
+ 	return nullptr;
+ }
+ 
++// Arrays of buffers are passed one pointer per element, see entry_point_args_discrete_descriptors().
++SmallVector<string> CompilerMSL::get_mesh_pipeline_call_arguments(const Entry_Point_Resource &resource)
++{
++	SmallVector<string> arguments;
++	auto &type = get_variable_data_type(*resource.var);
++	if (resource.basetype == SPIRType::Struct && !type.array.empty() && !is_var_runtime_size_array(*resource.var))
++	{
++		uint32_t array_size = get_resource_array_size(type, resource.var->self);
++		for (uint32_t i = 0; i < array_size; ++i)
++			arguments.push_back(join(resource.name, "_", i));
++	}
++	else
++		arguments.push_back(resource.name);
++	return arguments;
++}
++
+ SmallVector<CompilerMSL::Entry_Point_Resource> CompilerMSL::get_sorted_entry_point_args(bool add_names)
+ {
+ 	// Output resources, sorted by resource index & type
+diff --git a/spirv_msl.hpp b/spirv_msl.hpp
+index 94a23de..d1b9288 100644
+--- a/spirv_msl.hpp
++++ b/spirv_msl.hpp
+@@ -547,6 +547,9 @@ public:
+ 			Triangles, TriangleStrip, Lines, LineStrip, Points
+ 		} input_primitive_type;
+ 
++		// How many times the geometry shader runs for each primitive.
++		uint32_t geometry_invocations = 1;
++
+ 		// If set, manual fixups of gradient vectors for cube texture lookups will be performed.
+ 		// All released Apple Silicon GPUs to date behave incorrectly when sampling a cube texture
+ 		// with explicit gradients. They will ignore one of the three partial derivatives based
+@@ -1146,6 +1149,7 @@ protected:
+ 	};
+ 
+ 	SmallVector<Entry_Point_Resource> get_sorted_entry_point_args(bool add_name = true);
++	SmallVector<std::string> get_mesh_pipeline_call_arguments(const Entry_Point_Resource &resource);
+ 	std::string append_member_name(const std::string &qualifier, const SPIRType &type, uint32_t index);
+ 	std::string ensure_valid_name(std::string name, std::string pfx);
+ 	std::string to_sampler_expression(uint32_t id);

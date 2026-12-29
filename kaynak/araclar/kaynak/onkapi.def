@@ -1,0 +1,21 @@
+LIBRARY mesazink.dll
+EXPORTS
+DrvCopyContext = mesazinkgl.DrvCopyContext
+DrvCreateContext = mesazinkgl.DrvCreateContext
+DrvCreateLayerContext = mesazinkgl.DrvCreateLayerContext
+DrvDeleteContext = mesazinkgl.DrvDeleteContext
+DrvDescribeLayerPlane = mesazinkgl.DrvDescribeLayerPlane
+DrvDescribePixelFormat = mesazinkgl.DrvDescribePixelFormat
+DrvGetLayerPaletteEntries = mesazinkgl.DrvGetLayerPaletteEntries
+DrvGetProcAddress = mesazinkgl.DrvGetProcAddress
+DrvPresentBuffers = mesazinkgl.DrvPresentBuffers
+DrvRealizeLayerPalette = mesazinkgl.DrvRealizeLayerPalette
+DrvReleaseContext = mesazinkgl.DrvReleaseContext
+DrvSetCallbackProcs = mesazinkgl.DrvSetCallbackProcs
+DrvSetContext = mesazinkgl.DrvSetContext
+DrvSetLayerPaletteEntries = mesazinkgl.DrvSetLayerPaletteEntries
+DrvSetPixelFormat = mesazinkgl.DrvSetPixelFormat
+DrvShareLists = mesazinkgl.DrvShareLists
+DrvSwapBuffers = mesazinkgl.DrvSwapBuffers
+DrvSwapLayerBuffers = mesazinkgl.DrvSwapLayerBuffers
+DrvValidateVersion = mesazinkgl.DrvValidateVersion
