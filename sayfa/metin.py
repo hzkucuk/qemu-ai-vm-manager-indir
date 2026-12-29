@@ -1,13 +1,13 @@
 """Tanıtım sayfasının metinleri. Her dilde aynı anahtarlar olmalı; uret.py denetler."""
-# Metinler bu sürüme göre yazıldı. Yeni sürümde "surum", "altyazi" ve "acilmadi" satırlarını gözden geçir, sonra bunu yükselt.
-METIN_SURUMU = "0.6.1"
+# Metinler bu sürüme göre yazıldı. Yeni sürümde "surum" ve "acilmadi" satırlarını gözden geçir, sonra bunu yükselt.
+METIN_SURUMU = "0.6.2"
 OZ = ["kur", "uc", "paylas", "pencere", "usb", "ikiz", "uyku", "ekip"]
 METIN = {
 "en": dict(
  ad="English", baslik="Windows and Linux on your Mac",
  giris="Installs Windows 11 or Linux in one click and runs it next to your Mac programs. On Windows and Linux computers it creates and tunes QEMU machines.",
- indir="Download for {}", obur="Other systems", surum="Version {} is free. Its screens are in Turkish; English and four more languages come with the next version.",
- resim1="Machine settings with processor, memory and acceleration", resim2="The new machine window: choose a Linux, a name and a disk size", altyazi="Screens from the next version.",
+ indir="Download for {}", obur="Other systems", surum="Version {} is free, with every feature open.",
+ resim1="Machine settings with processor, memory and acceleration", resim2="The new machine window: choose a Linux, a name and a disk size",
  ozellik="What it does", mac="Mac", pro="Pro",
  kur=("One-click install", "Choose Windows 11, Ubuntu, Debian, Fedora or Pardus. It comes from the official source and installs without asking you anything."),
  uc=("3D graphics", "Windows programs that use DirectX 11 or OpenGL draw on your Mac's graphics chip."),
@@ -33,8 +33,8 @@ METIN = {
 "tr": dict(
  ad="Türkçe", baslik="Mac'inde Windows ve Linux",
  giris="Windows 11'i ya da Linux'u tek tıkla kurar, Mac programlarının yanında çalıştırır. Windows ve Linux bilgisayarda da QEMU makineleri kurar ve ayarlar.",
- indir="{} için indir", obur="Diğer sistemler", surum="{} sürümü ücretsiz.",
- resim1="Makine ayarları: işlemci, bellek ve hızlandırma", resim2="Yeni makine penceresi: Linux, ad ve disk boyutu seçimi", altyazi="Ekranlar bir sonraki sürümden.",
+ indir="{} için indir", obur="Diğer sistemler", surum="{} sürümü ücretsiz, bütün özellikleri açık.",
+ resim1="Makine ayarları: işlemci, bellek ve hızlandırma", resim2="Yeni makine penceresi: Linux, ad ve disk boyutu seçimi",
  ozellik="Neler yapar", mac="Mac", pro="Pro",
  kur=("Tek tıkla kurma", "Windows 11, Ubuntu, Debian, Fedora ya da Pardus'u seç. Resmî kaynağından iner, sana hiçbir şey sormadan kurulur."),
  uc=("3B görüntü", "DirectX 11 ya da OpenGL kullanan Windows programları Mac'in ekran kartıyla çizer."),
@@ -60,8 +60,8 @@ METIN = {
 "de": dict(
  ad="Deutsch", baslik="Windows und Linux auf deinem Mac",
  giris="Installiert Windows 11 oder Linux mit einem Klick und führt es neben deinen Mac-Programmen aus. Auf Windows- und Linux-Computern erstellt und optimiert es QEMU-Maschinen.",
- indir="Für {} laden", obur="Andere Systeme", surum="Version {} ist kostenlos. Ihre Oberfläche ist türkisch; Deutsch und vier weitere Sprachen kommen mit der nächsten Version.",
- resim1="Maschineneinstellungen mit Prozessor, Speicher und Beschleunigung", resim2="Fenster für eine neue Maschine: Linux, Name und Festplattengröße", altyazi="Bilder aus der nächsten Version.",
+ indir="Für {} laden", obur="Andere Systeme", surum="Version {} ist kostenlos, alle Funktionen sind offen.",
+ resim1="Maschineneinstellungen mit Prozessor, Speicher und Beschleunigung", resim2="Fenster für eine neue Maschine: Linux, Name und Festplattengröße",
  ozellik="Was es kann", mac="Mac", pro="Pro",
  kur=("Installation mit einem Klick", "Wähle Windows 11, Ubuntu, Debian, Fedora oder Pardus. Es kommt aus der offiziellen Quelle und installiert sich ohne Rückfragen."),
  uc=("3D-Grafik", "Windows-Programme mit DirectX 11 oder OpenGL zeichnen mit dem Grafikchip deines Mac."),
@@ -87,8 +87,8 @@ METIN = {
 "es": dict(
  ad="Español", baslik="Windows y Linux en tu Mac",
  giris="Instala Windows 11 o Linux con un clic y lo ejecuta junto a tus programas del Mac. En ordenadores con Windows y Linux crea y ajusta máquinas QEMU.",
- indir="Descargar para {}", obur="Otros sistemas", surum="La versión {} es gratis. Sus pantallas están en turco; el español y otros cuatro idiomas llegan con la próxima versión.",
- resim1="Ajustes de la máquina: procesador, memoria y aceleración", resim2="Ventana de máquina nueva: Linux, nombre y tamaño del disco", altyazi="Pantallas de la próxima versión.",
+ indir="Descargar para {}", obur="Otros sistemas", surum="La versión {} es gratis y tiene todas las funciones abiertas.",
+ resim1="Ajustes de la máquina: procesador, memoria y aceleración", resim2="Ventana de máquina nueva: Linux, nombre y tamaño del disco",
  ozellik="Qué hace", mac="Mac", pro="Pro",
  kur=("Instalación con un clic", "Elige Windows 11, Ubuntu, Debian, Fedora o Pardus. Llega de su fuente oficial y se instala sin preguntarte nada."),
  uc=("Gráficos 3D", "Los programas de Windows con DirectX 11 u OpenGL dibujan con el chip gráfico del Mac."),
@@ -114,8 +114,8 @@ METIN = {
 "fr": dict(
  ad="Français", baslik="Windows et Linux sur votre Mac",
  giris="Installe Windows 11 ou Linux en un clic et l'exécute à côté de vos programmes Mac. Sur les ordinateurs Windows et Linux, elle crée et règle des machines QEMU.",
- indir="Télécharger pour {}", obur="Autres systèmes", surum="La version {} est gratuite. Ses écrans sont en turc ; le français et quatre autres langues arrivent avec la prochaine version.",
- resim1="Réglages de la machine : processeur, mémoire et accélération", resim2="Fenêtre de nouvelle machine : Linux, nom et taille du disque", altyazi="Écrans de la prochaine version.",
+ indir="Télécharger pour {}", obur="Autres systèmes", surum="La version {} est gratuite, avec toutes les fonctions ouvertes.",
+ resim1="Réglages de la machine : processeur, mémoire et accélération", resim2="Fenêtre de nouvelle machine : Linux, nom et taille du disque",
  ozellik="Ce qu'elle fait", mac="Mac", pro="Pro",
  kur=("Installation en un clic", "Choisissez Windows 11, Ubuntu, Debian, Fedora ou Pardus. Il vient de sa source officielle et s'installe sans rien vous demander."),
  uc=("Graphismes 3D", "Les programmes Windows en DirectX 11 ou OpenGL dessinent avec la puce graphique du Mac."),
@@ -141,8 +141,8 @@ METIN = {
 "pt": dict(
  ad="Português", baslik="Windows e Linux no seu Mac",
  giris="Instala o Windows 11 ou o Linux com um clique e roda ao lado dos seus programas do Mac. Em computadores Windows e Linux, cria e ajusta máquinas QEMU.",
- indir="Baixar para {}", obur="Outros sistemas", surum="A versão {} é grátis. As telas estão em turco; o português e mais quatro idiomas chegam com a próxima versão.",
- resim1="Ajustes da máquina: processador, memória e aceleração", resim2="Janela de nova máquina: Linux, nome e tamanho do disco", altyazi="Telas da próxima versão.",
+ indir="Baixar para {}", obur="Outros sistemas", surum="A versão {} é grátis, com todos os recursos abertos.",
+ resim1="Ajustes da máquina: processador, memória e aceleração", resim2="Janela de nova máquina: Linux, nome e tamanho do disco",
  ozellik="O que faz", mac="Mac", pro="Pro",
  kur=("Instalação com um clique", "Escolha Windows 11, Ubuntu, Debian, Fedora ou Pardus. Vem da fonte oficial e se instala sem perguntar nada."),
  uc=("Gráficos 3D", "Programas do Windows com DirectX 11 ou OpenGL desenham com o chip gráfico do Mac."),

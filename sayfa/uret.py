@@ -55,7 +55,7 @@ try { const D = ["en", "tr", "de", "es", "fr", "pt"], s = localStorage.getItem("
 <p>{e(m["giris"])}</p>
 <div class="eylem"><a class="dugme" id="indir" href="{indir["Mac"][0]}">{e(indir["Mac"][1])}</a><a href="#dosya">{e(m["obur"])}</a></div>
 <p class="soluk kucuk">{e(m["surum"].format(surum))}</p>
-<figure><div class="ikili"><img src="{kok}resim/ayar-{d}.webp" width="1600" height="1126" alt="{e(m["resim1"])}"><img src="{kok}resim/yeni-{d}.webp" width="900" height="{BOY[d]}" alt="{e(m["resim2"])}"></div><figcaption class="soluk kucuk">{e(m["altyazi"])}</figcaption></figure>
+<figure><div class="ikili"><img src="{kok}resim/ayar-{d}.webp" width="1600" height="1126" alt="{e(m["resim1"])}"><img src="{kok}resim/yeni-{d}.webp" width="900" height="{BOY[d]}" alt="{e(m["resim2"])}"></div></figure>
 </section>
 <section><h2>{e(m["ozellik"])}</h2><div class="liste">{ozellik}</div></section>
 <section><h2>{e(m["nerede"])}</h2><div class="kaydir"><table><thead><tr><td></td><th scope="col">Mac</th><th scope="col">Windows</th><th scope="col">Linux</th></tr></thead><tbody>{tablo}</tbody></table></div></section>
