@@ -13,7 +13,7 @@ def yol(d): return "" if d == "en" else d + "/"
 def dosya(son): return f"{depo}/releases/download/v{surum}/QEMU-AI-VM-Manager-{surum}-{son}"
 DOSYA = {"Mac": [("dmg", "macos-arm64.dmg")], "Windows": [("exe", "windows-x64-setup.exe")], "Linux": [("deb", "linux-x64.deb"), ("AppImage", "linux-x64.AppImage")]}
 BOY = json.loads((docs.parent / "sayfa" / "boy.json").read_text())   # yeni-<dil>.webp yükseklikleri
-PRO = {"pencere", "usb", "ikiz", "ekip"}
+PRO = {"pencere", "usb", "ekip"}
 # Satır başına Mac, Windows, Linux
 VAR = ["111", "111", "111", "101", "100", "100"]
 for d, m in METIN.items():
@@ -22,6 +22,7 @@ for d, m in METIN.items():
     f = FIYAT[d]
     diller = "".join(f'<a href="{(kok + yol(x)) or "./"}" lang="{x}" hreflang="{x}" data-dil="{x}"{" aria-current=page" if x == d else ""}>{y["ad"]}</a>' for x, y in METIN.items())
     ozellik = "".join(f'<div><h3>{e(m[k][0])}{"<span class=pro>Pro</span>" if k in PRO else ""}</h3><p>{e(m[k][1])}</p></div>' for k in OZ)
+    ikiz = "".join(f"<li><h3>{e(a)}</h3><p>{e(b)}</p></li>" for a, b in m["ikiz"][2])
     tablo = "".join(f'<tr><th scope="row">{e(s)}</th>' + "".join(f'<td>{m["var"]}</td>' if v == "1" else f'<td class="yok">{m["yok"]}</td>' for v in VAR[i]) + "</tr>" for i, s in enumerate(m["satir"]))
     dosyalar = "".join(f'<tr><th scope="row"><strong>{s}</strong><br><span class="soluk kucuk">{e(m["gerek"][i])}</span></th><td class="dosyalar">' + "".join(f'<a href="{dosya(b)}">.{a}</a>' for a, b in l) + "</td></tr>" for i, (s, l) in enumerate(DOSYA.items()))
     sss = "".join(f"<details><summary>{e(a)}</summary><p>{e(b)}</p></details>" for a, b in m["soru"])
@@ -57,6 +58,7 @@ try { const D = ["en", "tr", "de", "es", "fr", "pt"], s = localStorage.getItem("
 <p class="soluk kucuk">{e(m["surum"].format(surum))}</p>
 <figure><div class="ikili"><img src="{kok}resim/ayar-{d}.webp" width="1600" height="1126" alt="{e(m["resim1"])}"><img src="{kok}resim/yeni-{d}.webp" width="900" height="{BOY[d]}" alt="{e(m["resim2"])}"></div></figure>
 </section>
+<section><div class="bas"><h2>{e(m["ikiz"][0])}<span class="pro">Pro</span></h2><p class="on">{e(m["ikiz"][1])}</p><ol>{ikiz}</ol><p class="soluk kucuk">{e(m["ikiz"][3])}</p></div></section>
 <section><h2>{e(m["ozellik"])}</h2><div class="liste">{ozellik}</div></section>
 <section><h2>{e(m["nerede"])}</h2><div class="kaydir"><table><thead><tr><td></td><th scope="col">Mac</th><th scope="col">Windows</th><th scope="col">Linux</th></tr></thead><tbody>{tablo}</tbody></table></div></section>
 <section><h2>{e(m["fiyat"])}</h2><p class="soluk" style="margin-top:12px">{e(m["acilmadi"])}</p>
