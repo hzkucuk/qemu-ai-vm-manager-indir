@@ -1,6 +1,6 @@
 """Tanıtım sayfasının metinleri. Her dilde aynı anahtarlar olmalı; uret.py denetler."""
 # Metinler bu sürüme göre yazıldı. Yeni sürümde "surum" ve "acilmadi" satırlarını gözden geçir, sonra bunu yükselt.
-METIN_SURUMU = "0.6.2"
+METIN_SURUMU = "0.6.3"
 OZ = ["ekip", "pencere", "kur", "uc", "paylas", "usb", "uyku"]   # baş özellik "ikiz" kendi bölümünde
 METIN = {
 "en": dict(
@@ -20,7 +20,7 @@ METIN = {
    ("Discard", "Broke something? Delete the clone and go on working in the original.")],
   "On a Mac, with enough memory for two machines. The clone's disk takes no space at first; only what changes is stored."),
  uyku=("Suspend and snapshots", "Close the machine and continue later from the same point, or return its disk to an earlier day."),
- ekip=("AI team", "Connect your own AI. It studies the machine, measures each suggestion on a copy and tells you when it makes no difference. Only you can apply it."),
+ ekip=("AI team", "Connect ChatGPT, Gemini, Claude or Ollama, which is free. It studies the machine, measures each suggestion on a copy and tells you when it makes no difference. Only you can apply it."),
  nerede="What works where", var="Yes", yok="No",
  satir=["New machine from an ISO or an existing disk", "Settings checked by QEMU before saving", "Snapshots and AI team", "Suspend", "One-click install, 3D in Windows, shared folder, printers", "Camera, USB, clone, separate windows"],
  fiyat="Price", acilmadi="Subscriptions are not open yet; the current version is free. These will be the prices:", ay="{} a month", yil="or {} a year, two months free",
@@ -51,7 +51,7 @@ METIN = {
    ("At", "Bir şey mi bozuldu? İkizi sil, asıl makinede çalışmaya devam et.")],
   "Mac'te, iki makineye yetecek bellekle. İkizin diski başta yer tutmaz, yalnız değişen kısmı saklanır."),
  uyku=("Uyutma ve anlık görüntü", "Makineyi kapat, sonra aynı yerden sürdür; istersen diskini önceki bir güne döndür."),
- ekip=("Yapay zeka ekibi", "Kendi yapay zekanı bağla. Makineyi inceler, her öneriyi kopyada ölçer, işe yaramıyorsa onu da söyler. Yalnız sen uygularsın."),
+ ekip=("Yapay zeka ekibi", "ChatGPT, Gemini, Claude ya da ücretsiz Ollama'yı bağla. Makineyi inceler, her öneriyi kopyada ölçer, işe yaramıyorsa onu da söyler. Yalnız sen uygularsın."),
  nerede="Nerede ne çalışır", var="Var", yok="Yok",
  satir=["ISO'dan ya da var olan diskten yeni makine", "Kaydetmeden önce QEMU'nun denetlediği ayarlar", "Anlık görüntü ve yapay zeka ekibi", "Uyutma", "Tek tıkla kurma, Windows'ta 3B, ortak klasör, yazıcı", "Kamera, USB, ikiz, ayrı pencereler"],
  fiyat="Fiyat", acilmadi="Abonelik henüz açılmadı, şimdiki sürüm ücretsiz. Fiyatlar şöyle olacak:", ay="Ayda {}", yil="ya da yılda {}, iki ay bedava",
@@ -82,7 +82,7 @@ METIN = {
    ("Verwerfen", "Etwas kaputt? Lösche den Klon und arbeite im Original weiter.")],
   "Auf dem Mac, mit genug Speicher für zwei Maschinen. Die Festplatte des Klons belegt anfangs keinen Platz; nur Änderungen werden gespeichert."),
  uyku=("Anhalten und Snapshots", "Schließe die Maschine und mach später an derselben Stelle weiter, oder setz die Festplatte auf einen früheren Tag zurück."),
- ekip=("KI-Team", "Verbinde deine eigene KI. Sie untersucht die Maschine, misst jeden Vorschlag an einer Kopie und sagt dir auch, wenn er nichts bringt. Anwenden kannst nur du."),
+ ekip=("KI-Team", "Verbinde ChatGPT, Gemini, Claude oder das kostenlose Ollama. Die KI untersucht die Maschine, misst jeden Vorschlag an einer Kopie und sagt dir auch, wenn er nichts bringt. Anwenden kannst nur du."),
  nerede="Was wo läuft", var="Ja", yok="Nein",
  satir=["Neue Maschine von ISO oder vorhandener Festplatte", "Einstellungen, die QEMU vor dem Sichern prüft", "Snapshots und KI-Team", "Anhalten", "Installation mit einem Klick, 3D in Windows, Ordner, Drucker", "Kamera, USB, Klon, eigene Fenster"],
  fiyat="Preis", acilmadi="Abos gibt es noch nicht, die aktuelle Version ist kostenlos. Das werden die Preise:", ay="{} im Monat", yil="oder {} im Jahr, zwei Monate gratis",
@@ -113,7 +113,7 @@ METIN = {
    ("Descarta", "¿Algo se rompió? Borra el clon y sigue trabajando en la original.")],
   "En el Mac, con memoria suficiente para dos máquinas. El disco del clon no ocupa espacio al principio; solo se guarda lo que cambia."),
  uyku=("Suspensión e instantáneas", "Cierra la máquina y sigue luego en el mismo punto, o devuelve su disco a un día anterior."),
- ekip=("Equipo de IA", "Conecta tu propia IA. Estudia la máquina, mide cada sugerencia en una copia y te dice también cuándo no sirve de nada. Solo tú la aplicas."),
+ ekip=("Equipo de IA", "Conecta ChatGPT, Gemini, Claude u Ollama, que es gratis. Estudia la máquina, mide cada sugerencia en una copia y te dice también cuándo no sirve de nada. Solo tú la aplicas."),
  nerede="Qué funciona en cada sistema", var="Sí", yok="No",
  satir=["Máquina nueva desde una ISO o un disco existente", "Ajustes que QEMU comprueba antes de guardar", "Instantáneas y equipo de IA", "Suspensión", "Instalación con un clic, 3D en Windows, carpeta, impresoras", "Cámara, USB, clon, ventanas separadas"],
  fiyat="Precio", acilmadi="Las suscripciones aún no están abiertas; la versión actual es gratis. Estos serán los precios:", ay="{} al mes", yil="o {} al año, con dos meses gratis",
@@ -144,7 +144,7 @@ METIN = {
    ("Jetez", "Quelque chose a cassé ? Supprimez le clone et continuez dans l'original.")],
   "Sur Mac, avec assez de mémoire pour deux machines. Le disque du clone ne prend pas de place au départ ; seuls les changements sont stockés."),
  uyku=("Veille et instantanés", "Fermez la machine et reprenez plus tard au même endroit, ou ramenez son disque à un jour précédent."),
- ekip=("Équipe d'IA", "Connectez votre propre IA. Elle étudie la machine, mesure chaque suggestion sur une copie et vous dit aussi quand elle ne change rien. Vous seul l'appliquez."),
+ ekip=("Équipe d'IA", "Connectez ChatGPT, Gemini, Claude ou Ollama, qui est gratuit. L'IA étudie la machine, mesure chaque suggestion sur une copie et vous dit aussi quand elle ne change rien. Vous seul l'appliquez."),
  nerede="Ce qui marche, et où", var="Oui", yok="Non",
  satir=["Nouvelle machine depuis un ISO ou un disque existant", "Réglages vérifiés par QEMU avant l'enregistrement", "Instantanés et équipe d'IA", "Veille", "Installation en un clic, 3D dans Windows, dossier, imprimantes", "Caméra, USB, clone, fenêtres séparées"],
  fiyat="Prix", acilmadi="Les abonnements ne sont pas encore ouverts ; la version actuelle est gratuite. Voici les prix prévus :", ay="{} par mois", yil="ou {} par an, deux mois offerts",
@@ -175,7 +175,7 @@ METIN = {
    ("Descarte", "Algo quebrou? Apague o clone e continue trabalhando na original.")],
   "No Mac, com memória suficiente para duas máquinas. O disco do clone não ocupa espaço no começo; só o que muda é guardado."),
  uyku=("Suspensão e instantâneos", "Feche a máquina e continue depois do mesmo ponto, ou volte o disco para um dia anterior."),
- ekip=("Equipe de IA", "Conecte a sua própria IA. Ela estuda a máquina, mede cada sugestão em uma cópia e avisa também quando não faz diferença. Só você aplica."),
+ ekip=("Equipe de IA", "Conecte ChatGPT, Gemini, Claude ou Ollama, que é grátis. A IA estuda a máquina, mede cada sugestão em uma cópia e avisa também quando não faz diferença. Só você aplica."),
  nerede="O que funciona em cada sistema", var="Sim", yok="Não",
  satir=["Nova máquina a partir de um ISO ou disco existente", "Ajustes que o QEMU verifica antes de salvar", "Instantâneos e equipe de IA", "Suspensão", "Instalação com um clique, 3D no Windows, pasta, impressoras", "Câmera, USB, clone, janelas separadas"],
  fiyat="Preço", acilmadi="As assinaturas ainda não abriram; a versão atual é grátis. Estes serão os preços:", ay="{} por mês", yil="ou {} por ano, com dois meses grátis",
