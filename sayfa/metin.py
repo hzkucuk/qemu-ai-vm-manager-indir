@@ -1,12 +1,12 @@
 """Tanıtım sayfasının metinleri. Her dilde aynı anahtarlar olmalı; uret.py denetler."""
-# Metinler bu sürüme göre yazıldı. Yeni sürümde "surum" ve "acilmadi" satırlarını gözden geçir, sonra bunu yükselt.
-METIN_SURUMU = "0.6.3"
+# Metinler bu sürüme göre yazıldı. Yeni sürümde "surum" ve fiyat satırlarını gözden geçir, sonra bunu yükselt.
+METIN_SURUMU = "0.7.0"
 OZ = ["ekip", "pencere", "kur", "uc", "paylas", "usb", "uyku"]   # baş özellik "ikiz" kendi bölümünde
 METIN = {
 "en": dict(
  ad="English", baslik="Windows and Linux on your Mac",
  giris="Installs Windows 11 or Linux in one click and runs it next to your Mac programs. On Windows and Linux computers it creates and tunes QEMU machines. It can also clone a machine while it runs, so you can try risky changes safely.",
- indir="Download for {}", obur="Other systems", surum="Version {} is free, with every feature open.",
+ indir="Download for {}", obur="Other systems", surum="Version {}. Every feature is free for the first 14 days.",
  resim1="Machine settings with processor, memory and acceleration", resim2="The new machine window: choose a Linux, a name and a disk size",
  ozellik="What it does", mac="Mac", pro="Pro",
  kur=("One-click install", "Choose Windows 11, Ubuntu, Debian, Fedora or Pardus. It comes from the official source and installs without asking you anything."),
@@ -23,7 +23,7 @@ METIN = {
  ekip=("AI team", "Connect ChatGPT, Gemini, Claude or Ollama, which is free. It studies the machine, measures each suggestion on a copy and tells you when it makes no difference. Only you can apply it."),
  nerede="What works where", var="Yes", yok="No",
  satir=["New machine from an ISO or an existing disk", "Settings checked by QEMU before saving", "Snapshots and AI team", "Suspend", "One-click install, 3D in Windows, shared folder, printers", "Camera, USB, clone, separate windows"],
- fiyat="Price", acilmadi="Subscriptions are not open yet; the current version is free. These will be the prices:", ay="{} a month", yil="or {} a year, two months free",
+ fiyat="Price", vergi="Tax is added for your country; you see the total before you pay.", al="Buy {}", ay="{} a month", yil="or {} a year, two months free",
  lite="Create machines, 3D, sound, copy and paste, folder, printers, suspend and snapshots.", prom="Everything in Lite, plus separate windows, clone, camera and USB, and the AI team.",
  kosul=["The first 14 days include everything.", "One key works on 3 computers.", "When a subscription ends, your machines still start."],
  dosya="Download", gerek=["Apple silicon, macOS 14 or later", "Windows 10 or 11, x64", "Ubuntu 22.04, Debian 12 or later, x64"],
@@ -37,7 +37,7 @@ METIN = {
 "tr": dict(
  ad="Türkçe", baslik="Mac'inde Windows ve Linux",
  giris="Windows 11'i ya da Linux'u tek tıkla kurar, Mac programlarının yanında çalıştırır. Windows ve Linux bilgisayarda da QEMU makineleri kurar ve ayarlar. Çalışan makinenin ikizini de çıkarır, riskli işleri orada güvenle denersin.",
- indir="{} için indir", obur="Diğer sistemler", surum="{} sürümü ücretsiz, bütün özellikleri açık.",
+ indir="{} için indir", obur="Diğer sistemler", surum="Sürüm {}. İlk 14 gün bütün özellikler ücretsiz.",
  resim1="Makine ayarları: işlemci, bellek ve hızlandırma", resim2="Yeni makine penceresi: Linux, ad ve disk boyutu seçimi",
  ozellik="Neler yapar", mac="Mac", pro="Pro",
  kur=("Tek tıkla kurma", "Windows 11, Ubuntu, Debian, Fedora ya da Pardus'u seç. Resmî kaynağından iner, sana hiçbir şey sormadan kurulur."),
@@ -54,7 +54,7 @@ METIN = {
  ekip=("Yapay zeka ekibi", "ChatGPT, Gemini, Claude ya da ücretsiz Ollama'yı bağla. Makineyi inceler, her öneriyi kopyada ölçer, işe yaramıyorsa onu da söyler. Yalnız sen uygularsın."),
  nerede="Nerede ne çalışır", var="Var", yok="Yok",
  satir=["ISO'dan ya da var olan diskten yeni makine", "Kaydetmeden önce QEMU'nun denetlediği ayarlar", "Anlık görüntü ve yapay zeka ekibi", "Uyutma", "Tek tıkla kurma, Windows'ta 3B, ortak klasör, yazıcı", "Kamera, USB, ikiz, ayrı pencereler"],
- fiyat="Fiyat", acilmadi="Abonelik henüz açılmadı, şimdiki sürüm ücretsiz. Fiyatlar şöyle olacak:", ay="Ayda {}", yil="ya da yılda {}, iki ay bedava",
+ fiyat="Fiyat", vergi="Fiyatlara KDV eklenir. Türkiye'de KDV dahil Lite ayda 1,80 $ ya da yılda 18 $, Pro ayda 2,40 $ ya da yılda 24 $.", al="{} al", ay="Ayda {}", yil="ya da yılda {}, iki ay bedava",
  lite="Makine kurma, 3B, ses, kopyala yapıştır, klasör, yazıcı, uyutma ve anlık görüntü.", prom="Lite'taki her şey; ayrıca ayrı pencereler, ikiz, kamera ve USB, yapay zeka ekibi.",
  kosul=["İlk 14 gün hepsi açık.", "Bir anahtar 3 bilgisayarda çalışır.", "Abonelik bitse de makinelerin açılır."],
  dosya="İndir", gerek=["Apple işlemci, macOS 14 ve yenisi", "Windows 10 ya da 11, x64", "Ubuntu 22.04, Debian 12 ve yenisi, x64"],
@@ -68,7 +68,7 @@ METIN = {
 "de": dict(
  ad="Deutsch", baslik="Windows und Linux auf deinem Mac",
  giris="Installiert Windows 11 oder Linux mit einem Klick und führt es neben deinen Mac-Programmen aus. Auf Windows- und Linux-Computern erstellt und optimiert es QEMU-Maschinen. Es klont auch eine laufende Maschine, damit du Riskantes gefahrlos ausprobieren kannst.",
- indir="Für {} laden", obur="Andere Systeme", surum="Version {} ist kostenlos, alle Funktionen sind offen.",
+ indir="Für {} laden", obur="Andere Systeme", surum="Version {}. In den ersten 14 Tagen sind alle Funktionen kostenlos.",
  resim1="Maschineneinstellungen mit Prozessor, Speicher und Beschleunigung", resim2="Fenster für eine neue Maschine: Linux, Name und Festplattengröße",
  ozellik="Was es kann", mac="Mac", pro="Pro",
  kur=("Installation mit einem Klick", "Wähle Windows 11, Ubuntu, Debian, Fedora oder Pardus. Es kommt aus der offiziellen Quelle und installiert sich ohne Rückfragen."),
@@ -85,7 +85,7 @@ METIN = {
  ekip=("KI-Team", "Verbinde ChatGPT, Gemini, Claude oder das kostenlose Ollama. Die KI untersucht die Maschine, misst jeden Vorschlag an einer Kopie und sagt dir auch, wenn er nichts bringt. Anwenden kannst nur du."),
  nerede="Was wo läuft", var="Ja", yok="Nein",
  satir=["Neue Maschine von ISO oder vorhandener Festplatte", "Einstellungen, die QEMU vor dem Sichern prüft", "Snapshots und KI-Team", "Anhalten", "Installation mit einem Klick, 3D in Windows, Ordner, Drucker", "Kamera, USB, Klon, eigene Fenster"],
- fiyat="Preis", acilmadi="Abos gibt es noch nicht, die aktuelle Version ist kostenlos. Das werden die Preise:", ay="{} im Monat", yil="oder {} im Jahr, zwei Monate gratis",
+ fiyat="Preis", vergi="Dazu kommt die Mehrwertsteuer deines Landes; den Gesamtbetrag siehst du vor dem Bezahlen.", al="{} kaufen", ay="{} im Monat", yil="oder {} im Jahr, zwei Monate gratis",
  lite="Maschinen erstellen, 3D, Ton, Kopieren und Einfügen, Ordner, Drucker, Anhalten und Snapshots.", prom="Alles aus Lite, dazu eigene Fenster, Klon, Kamera und USB sowie das KI-Team.",
  kosul=["Die ersten 14 Tage ist alles offen.", "Ein Schlüssel gilt für 3 Computer.", "Endet das Abo, starten deine Maschinen weiterhin."],
  dosya="Laden", gerek=["Apple-Chip, macOS 14 oder neuer", "Windows 10 oder 11, x64", "Ubuntu 22.04, Debian 12 oder neuer, x64"],
@@ -99,7 +99,7 @@ METIN = {
 "es": dict(
  ad="Español", baslik="Windows y Linux en tu Mac",
  giris="Instala Windows 11 o Linux con un clic y lo ejecuta junto a tus programas del Mac. En ordenadores con Windows y Linux crea y ajusta máquinas QEMU. También clona una máquina en marcha para que pruebes sin riesgo lo delicado.",
- indir="Descargar para {}", obur="Otros sistemas", surum="La versión {} es gratis y tiene todas las funciones abiertas.",
+ indir="Descargar para {}", obur="Otros sistemas", surum="Versión {}. Los primeros 14 días, todas las funciones son gratis.",
  resim1="Ajustes de la máquina: procesador, memoria y aceleración", resim2="Ventana de máquina nueva: Linux, nombre y tamaño del disco",
  ozellik="Qué hace", mac="Mac", pro="Pro",
  kur=("Instalación con un clic", "Elige Windows 11, Ubuntu, Debian, Fedora o Pardus. Llega de su fuente oficial y se instala sin preguntarte nada."),
@@ -116,7 +116,7 @@ METIN = {
  ekip=("Equipo de IA", "Conecta ChatGPT, Gemini, Claude u Ollama, que es gratis. Estudia la máquina, mide cada sugerencia en una copia y te dice también cuándo no sirve de nada. Solo tú la aplicas."),
  nerede="Qué funciona en cada sistema", var="Sí", yok="No",
  satir=["Máquina nueva desde una ISO o un disco existente", "Ajustes que QEMU comprueba antes de guardar", "Instantáneas y equipo de IA", "Suspensión", "Instalación con un clic, 3D en Windows, carpeta, impresoras", "Cámara, USB, clon, ventanas separadas"],
- fiyat="Precio", acilmadi="Las suscripciones aún no están abiertas; la versión actual es gratis. Estos serán los precios:", ay="{} al mes", yil="o {} al año, con dos meses gratis",
+ fiyat="Precio", vergi="Se suma el IVA de tu país; ves el total antes de pagar.", al="Comprar {}", ay="{} al mes", yil="o {} al año, con dos meses gratis",
  lite="Crear máquinas, 3D, sonido, copiar y pegar, carpeta, impresoras, suspensión e instantáneas.", prom="Todo lo de Lite y además ventanas separadas, clon, cámara y USB, y el equipo de IA.",
  kosul=["Los primeros 14 días lo incluyen todo.", "Una clave sirve para 3 ordenadores.", "Si la suscripción termina, tus máquinas siguen arrancando."],
  dosya="Descargar", gerek=["Chip de Apple, macOS 14 o posterior", "Windows 10 u 11, x64", "Ubuntu 22.04, Debian 12 o posterior, x64"],
@@ -130,7 +130,7 @@ METIN = {
 "fr": dict(
  ad="Français", baslik="Windows et Linux sur votre Mac",
  giris="Installe Windows 11 ou Linux en un clic et l'exécute à côté de vos programmes Mac. Sur les ordinateurs Windows et Linux, elle crée et règle des machines QEMU. Elle clone aussi une machine en marche, pour essayer sans danger ce qui est risqué.",
- indir="Télécharger pour {}", obur="Autres systèmes", surum="La version {} est gratuite, avec toutes les fonctions ouvertes.",
+ indir="Télécharger pour {}", obur="Autres systèmes", surum="Version {}. Toutes les fonctions sont gratuites les 14 premiers jours.",
  resim1="Réglages de la machine : processeur, mémoire et accélération", resim2="Fenêtre de nouvelle machine : Linux, nom et taille du disque",
  ozellik="Ce qu'elle fait", mac="Mac", pro="Pro",
  kur=("Installation en un clic", "Choisissez Windows 11, Ubuntu, Debian, Fedora ou Pardus. Il vient de sa source officielle et s'installe sans rien vous demander."),
@@ -147,7 +147,7 @@ METIN = {
  ekip=("Équipe d'IA", "Connectez ChatGPT, Gemini, Claude ou Ollama, qui est gratuit. L'IA étudie la machine, mesure chaque suggestion sur une copie et vous dit aussi quand elle ne change rien. Vous seul l'appliquez."),
  nerede="Ce qui marche, et où", var="Oui", yok="Non",
  satir=["Nouvelle machine depuis un ISO ou un disque existant", "Réglages vérifiés par QEMU avant l'enregistrement", "Instantanés et équipe d'IA", "Veille", "Installation en un clic, 3D dans Windows, dossier, imprimantes", "Caméra, USB, clone, fenêtres séparées"],
- fiyat="Prix", acilmadi="Les abonnements ne sont pas encore ouverts ; la version actuelle est gratuite. Voici les prix prévus :", ay="{} par mois", yil="ou {} par an, deux mois offerts",
+ fiyat="Prix", vergi="La TVA de votre pays s'ajoute ; vous voyez le total avant de payer.", al="Acheter {}", ay="{} par mois", yil="ou {} par an, deux mois offerts",
  lite="Création de machines, 3D, son, copier-coller, dossier, imprimantes, veille et instantanés.", prom="Tout Lite, plus les fenêtres séparées, le clone, la caméra et l'USB, et l'équipe d'IA.",
  kosul=["Les 14 premiers jours comprennent tout.", "Une clé fonctionne sur 3 ordinateurs.", "À la fin de l'abonnement, vos machines démarrent toujours."],
  dosya="Télécharger", gerek=["Puce Apple, macOS 14 ou plus récent", "Windows 10 ou 11, x64", "Ubuntu 22.04, Debian 12 ou plus récent, x64"],
@@ -161,7 +161,7 @@ METIN = {
 "pt": dict(
  ad="Português", baslik="Windows e Linux no seu Mac",
  giris="Instala o Windows 11 ou o Linux com um clique e roda ao lado dos seus programas do Mac. Em computadores Windows e Linux, cria e ajusta máquinas QEMU. Também clona uma máquina em uso, para você testar sem medo o que for arriscado.",
- indir="Baixar para {}", obur="Outros sistemas", surum="A versão {} é grátis, com todos os recursos abertos.",
+ indir="Baixar para {}", obur="Outros sistemas", surum="Versão {}. Nos primeiros 14 dias, todos os recursos são grátis.",
  resim1="Ajustes da máquina: processador, memória e aceleração", resim2="Janela de nova máquina: Linux, nome e tamanho do disco",
  ozellik="O que faz", mac="Mac", pro="Pro",
  kur=("Instalação com um clique", "Escolha Windows 11, Ubuntu, Debian, Fedora ou Pardus. Vem da fonte oficial e se instala sem perguntar nada."),
@@ -178,7 +178,7 @@ METIN = {
  ekip=("Equipe de IA", "Conecte ChatGPT, Gemini, Claude ou Ollama, que é grátis. A IA estuda a máquina, mede cada sugestão em uma cópia e avisa também quando não faz diferença. Só você aplica."),
  nerede="O que funciona em cada sistema", var="Sim", yok="Não",
  satir=["Nova máquina a partir de um ISO ou disco existente", "Ajustes que o QEMU verifica antes de salvar", "Instantâneos e equipe de IA", "Suspensão", "Instalação com um clique, 3D no Windows, pasta, impressoras", "Câmera, USB, clone, janelas separadas"],
- fiyat="Preço", acilmadi="As assinaturas ainda não abriram; a versão atual é grátis. Estes serão os preços:", ay="{} por mês", yil="ou {} por ano, com dois meses grátis",
+ fiyat="Preço", vergi="O imposto do seu país é somado; você vê o total antes de pagar.", al="Comprar {}", ay="{} por mês", yil="ou {} por ano, com dois meses grátis",
  lite="Criar máquinas, 3D, som, copiar e colar, pasta, impressoras, suspensão e instantâneos.", prom="Tudo do Lite e mais janelas separadas, clone, câmera e USB, e a equipe de IA.",
  kosul=["Os primeiros 14 dias incluem tudo.", "Uma chave funciona em 3 computadores.", "Quando a assinatura termina, suas máquinas continuam ligando."],
  dosya="Baixar", gerek=["Chip da Apple, macOS 14 ou mais novo", "Windows 10 ou 11, x64", "Ubuntu 22.04, Debian 12 ou mais novo, x64"],
