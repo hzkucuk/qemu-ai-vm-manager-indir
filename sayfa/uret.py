@@ -11,7 +11,7 @@ site = "https://hzkucuk.github.io/qemu-ai-vm-manager-indir/"
 e = html.escape
 def yol(d): return "" if d == "en" else d + "/"
 def dosya(son): return f"{depo}/releases/download/v{surum}/QEMU-AI-VM-Manager-{surum}-{son}"
-DOSYA = {"Mac": [("dmg", "macos-arm64.dmg")], "Windows": [("exe", "windows-x64-setup.exe")], "Linux": [("deb", "linux-x64.deb"), ("AppImage", "linux-x64.AppImage")]}
+DOSYA = {"Mac": [("dmg", "macos-arm64.dmg")], "Windows": [("exe", "windows-x64-setup.exe"), ("exe (ARM)", "windows-arm64-setup.exe")], "Linux": [("deb", "linux-x64.deb"), ("AppImage", "linux-x64.AppImage"), ("deb (ARM)", "linux-arm64.deb"), ("AppImage (ARM)", "linux-arm64.AppImage")]}
 BOY = json.loads((docs.parent / "sayfa" / "boy.json").read_text())   # yeni-<dil>.webp yükseklikleri
 AL = {"Lite": "https://buy.polar.sh/polar_cl_48W6K8FkdpQVdAKVw5t75DwjFnOaSzlyrqmPn1lv34T", "Pro": "https://buy.polar.sh/polar_cl_ZUQ4Co7XR1RzrKXoGbdQzUWB41PCAVrllnTLS0Y2JU6"}   # Polar ödeme sayfaları
 PRO = {"pencere", "usb", "ekip"}
@@ -73,7 +73,11 @@ try { const D = ["en", "tr", "de", "es", "fr", "pt"], s = localStorage.getItem("
 <script>
 const p = navigator.userAgent, s = /Android|iPhone|iPad/.test(p) ? "" : /Windows/.test(p) ? "Windows" : /Linux/.test(p) ? "Linux" : "";
 const L = {({k: v for k, v in indir.items() if k != "Mac"})!r};
-if (s) {{ const a = document.getElementById("indir"); [a.href, a.textContent] = L[s]; }}
+if (s) {{ const a = document.getElementById("indir"); [a.href, a.textContent] = L[s];
+  // Tarayıcı ARM bilgisayarı kendiliğinden söylemez, sorulunca söyler.
+  const A = {{ Windows: {dosya("windows-arm64-setup.exe")!r}, Linux: {dosya("linux-arm64.deb")!r} }};
+  if (/aarch64|arm64/i.test(p)) a.href = A[s];
+  else navigator.userAgentData?.getHighEntropyValues(["architecture"]).then((b) => {{ if (b.architecture === "arm") a.href = A[s]; }}); }}
 document.querySelectorAll("[data-dil]").forEach((a) => a.addEventListener("click", () => {{ try {{ localStorage.setItem("dil", a.dataset.dil); }} catch {{}} }}));
 </script>
 </body>

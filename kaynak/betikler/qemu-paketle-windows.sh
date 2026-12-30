@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
-# MSYS2'deki QEMU'yu, MSYS2'siz de çalışan tek klasöre toplar (UCRT64 kabuğunda çalışır).
+# MSYS2'deki QEMU'yu, MSYS2'siz de çalışan tek klasöre toplar (Intel ve AMD için UCRT64, ARM için CLANGARM64 kabuğunda çalışır).
 # Kullanım: qemu-paketle-windows.sh <boş çıkış klasörü>
 set -euo pipefail
 cikis=$(mkdir -p "$1" && cd "$1" && pwd)
 gecici=$(mktemp -d)
 on=$MINGW_PREFIX
+mimari=$MSYSTEM_CARCH
 surum=$("$on/bin/qemu-img.exe" --version | sed -n 's/.*version \([0-9.]*[0-9]\).*/\1/p')
 kok=$cikis/qemu-$surum
 mkdir "$kok"
@@ -36,7 +37,7 @@ while [ ${#sira[@]} -gt 0 ]; do
       echo "Bulunamadı: $ad"
       echo "$ad" >> "$gecici/eksik.txt"
     fi
-  done < <(objdump -p "${sira[@]}" | sed -n 's/^[[:space:]]*DLL Name: //p' | tr -d '\r' | sort -u)
+  done < <("$on/bin/llvm-objdump.exe" -p "${sira[@]}" | sed -n 's/^[[:space:]]*DLL Name: //p' | tr -d '\r' | sort -u)
   sira=("${yeni[@]}")
 done
 echo "$(wc -l < "$gecici/dll.txt") DLL"
@@ -69,5 +70,5 @@ tar -xJf "$gecici/uefi.tar.xz" -C "$kok/share/qemu" --no-same-owner
   echo "Derleme tarifleri: https://github.com/msys2/MINGW-packages"
 } > "$kok/KAYNAKLAR.txt"
 # Sembolik bağ Windows'ta yetki ister; dosyanın kendisi girsin.
-tar -C "$kok" -chzf "$cikis/qemu-$surum-windows-x86_64.tar.gz" .
+tar -C "$kok" -chzf "$cikis/qemu-$surum-windows-$mimari.tar.gz" .
 ls -l "$cikis"

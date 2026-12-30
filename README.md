@@ -8,7 +8,9 @@ Run Windows 11 and Linux on your Mac, and QEMU virtual machines on Windows and L
 | --- | --- |
 | Mac (Apple silicon, macOS 14 or later) | `macos-arm64.dmg` |
 | Windows 10/11 (x64) | `windows-x64-setup.exe` |
+| Windows 11 24H2 or later (ARM) | `windows-arm64-setup.exe` |
 | Linux (x64; Ubuntu 22.04, Debian 12 or later) | `linux-x64.deb` or `linux-x64.AppImage` |
+| Linux (ARM; Ubuntu 22.04, Debian 12 or later) | `linux-arm64.deb` or `linux-arm64.AppImage` |
 
 This repository holds the installers, the website and the sources of the open source parts we ship.
 

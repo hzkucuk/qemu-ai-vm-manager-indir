@@ -1,6 +1,6 @@
 """Tanıtım sayfasının metinleri. Her dilde aynı anahtarlar olmalı; uret.py denetler."""
 # Metinler bu sürüme göre yazıldı. Yeni sürümde "surum" ve fiyat satırlarını gözden geçir, sonra bunu yükselt.
-METIN_SURUMU = "0.7.0"
+METIN_SURUMU = "0.7.1"
 OZ = ["ekip", "pencere", "kur", "uc", "paylas", "usb", "uyku"]   # baş özellik "ikiz" kendi bölümünde
 METIN = {
 "en": dict(
@@ -26,7 +26,7 @@ METIN = {
  fiyat="Price", vergi="Tax is added for your country; you see the total before you pay.", al="Buy {}", ay="{} a month", yil="or {} a year, two months free",
  lite="Create machines, 3D, sound, copy and paste, folder, printers, suspend and snapshots.", prom="Everything in Lite, plus separate windows, clone, camera and USB, and the AI team.",
  kosul=["The first 14 days include everything.", "One key works on 3 computers.", "When a subscription ends, your machines still start."],
- dosya="Download", gerek=["Apple silicon, macOS 14 or later", "Windows 10 or 11, x64", "Ubuntu 22.04, Debian 12 or later, x64"],
+ dosya="Download", gerek=["Apple silicon, macOS 14 or later", "Windows 10 or 11, x64; Windows 11 24H2 on ARM", "Ubuntu 22.04, Debian 12 or later; x64, ARM"],
  bil="Good to know",
  soru=[("Do I need a Windows license?", "Yes. The app downloads Windows from Microsoft but does not give you a product key. You enter your own."),
   ("Which macOS do I need?", "macOS 14 opens the app and macOS 15 lets it download QEMU. 3D and one-click Windows need macOS 26. USB devices other than disks need macOS 27."),
@@ -57,7 +57,7 @@ METIN = {
  fiyat="Fiyat", vergi="Fiyatlara KDV eklenir. Türkiye'de KDV dahil Lite ayda 1,80 $ ya da yılda 18 $, Pro ayda 2,40 $ ya da yılda 24 $.", al="{} al", ay="Ayda {}", yil="ya da yılda {}, iki ay bedava",
  lite="Makine kurma, 3B, ses, kopyala yapıştır, klasör, yazıcı, uyutma ve anlık görüntü.", prom="Lite'taki her şey; ayrıca ayrı pencereler, ikiz, kamera ve USB, yapay zeka ekibi.",
  kosul=["İlk 14 gün hepsi açık.", "Bir anahtar 3 bilgisayarda çalışır.", "Abonelik bitse de makinelerin açılır."],
- dosya="İndir", gerek=["Apple işlemci, macOS 14 ve yenisi", "Windows 10 ya da 11, x64", "Ubuntu 22.04, Debian 12 ve yenisi, x64"],
+ dosya="İndir", gerek=["Apple işlemci, macOS 14 ve yenisi", "Windows 10 ya da 11, x64; ARM'da Windows 11 24H2", "Ubuntu 22.04, Debian 12 ve yenisi; x64, ARM"],
  bil="Bilmen gerekenler",
  soru=[("Windows lisansı gerekir mi?", "Evet. Uygulama Windows'u Microsoft'tan indirir ama ürün anahtarı vermez. Kendi anahtarını girersin."),
   ("Hangi macOS gerekir?", "Uygulama macOS 14'te açılır, QEMU'yu macOS 15'te indirebilir. 3B ve tek tıkla Windows için macOS 26, disk dışındaki USB aygıtları için macOS 27 gerekir."),
@@ -88,7 +88,7 @@ METIN = {
  fiyat="Preis", vergi="Dazu kommt die Mehrwertsteuer deines Landes; den Gesamtbetrag siehst du vor dem Bezahlen.", al="{} kaufen", ay="{} im Monat", yil="oder {} im Jahr, zwei Monate gratis",
  lite="Maschinen erstellen, 3D, Ton, Kopieren und Einfügen, Ordner, Drucker, Anhalten und Snapshots.", prom="Alles aus Lite, dazu eigene Fenster, Klon, Kamera und USB sowie das KI-Team.",
  kosul=["Die ersten 14 Tage ist alles offen.", "Ein Schlüssel gilt für 3 Computer.", "Endet das Abo, starten deine Maschinen weiterhin."],
- dosya="Laden", gerek=["Apple-Chip, macOS 14 oder neuer", "Windows 10 oder 11, x64", "Ubuntu 22.04, Debian 12 oder neuer, x64"],
+ dosya="Laden", gerek=["Apple-Chip, macOS 14 oder neuer", "Windows 10 oder 11, x64; Windows 11 24H2 auf ARM", "Ubuntu 22.04, Debian 12 oder neuer; x64, ARM"],
  bil="Gut zu wissen",
  soru=[("Brauche ich eine Windows-Lizenz?", "Ja. Die App lädt Windows von Microsoft, gibt dir aber keinen Produktschlüssel. Du gibst deinen eigenen ein."),
   ("Welches macOS brauche ich?", "Die App läuft ab macOS 14 und kann QEMU ab macOS 15 laden. 3D und Windows mit einem Klick brauchen macOS 26, USB-Geräte außer Laufwerken macOS 27."),
@@ -119,7 +119,7 @@ METIN = {
  fiyat="Precio", vergi="Se suma el IVA de tu país; ves el total antes de pagar.", al="Comprar {}", ay="{} al mes", yil="o {} al año, con dos meses gratis",
  lite="Crear máquinas, 3D, sonido, copiar y pegar, carpeta, impresoras, suspensión e instantáneas.", prom="Todo lo de Lite y además ventanas separadas, clon, cámara y USB, y el equipo de IA.",
  kosul=["Los primeros 14 días lo incluyen todo.", "Una clave sirve para 3 ordenadores.", "Si la suscripción termina, tus máquinas siguen arrancando."],
- dosya="Descargar", gerek=["Chip de Apple, macOS 14 o posterior", "Windows 10 u 11, x64", "Ubuntu 22.04, Debian 12 o posterior, x64"],
+ dosya="Descargar", gerek=["Chip de Apple, macOS 14 o posterior", "Windows 10 u 11, x64; Windows 11 24H2 en ARM", "Ubuntu 22.04, Debian 12 o posterior; x64, ARM"],
  bil="Conviene saber",
  soru=[("¿Necesito una licencia de Windows?", "Sí. La app descarga Windows de Microsoft, pero no te da una clave de producto. Introduces la tuya."),
   ("¿Qué macOS necesito?", "La app se abre en macOS 14 y puede descargar QEMU desde macOS 15. El 3D y Windows con un clic piden macOS 26; los dispositivos USB que no son discos, macOS 27."),
@@ -150,7 +150,7 @@ METIN = {
  fiyat="Prix", vergi="La TVA de votre pays s'ajoute ; vous voyez le total avant de payer.", al="Acheter {}", ay="{} par mois", yil="ou {} par an, deux mois offerts",
  lite="Création de machines, 3D, son, copier-coller, dossier, imprimantes, veille et instantanés.", prom="Tout Lite, plus les fenêtres séparées, le clone, la caméra et l'USB, et l'équipe d'IA.",
  kosul=["Les 14 premiers jours comprennent tout.", "Une clé fonctionne sur 3 ordinateurs.", "À la fin de l'abonnement, vos machines démarrent toujours."],
- dosya="Télécharger", gerek=["Puce Apple, macOS 14 ou plus récent", "Windows 10 ou 11, x64", "Ubuntu 22.04, Debian 12 ou plus récent, x64"],
+ dosya="Télécharger", gerek=["Puce Apple, macOS 14 ou plus récent", "Windows 10 ou 11, x64 ; Windows 11 24H2 sur ARM", "Ubuntu 22.04, Debian 12 ou plus récent; x64, ARM"],
  bil="Bon à savoir",
  soru=[("Faut-il une licence Windows ?", "Oui. L'app télécharge Windows chez Microsoft mais ne fournit pas de clé de produit. Vous saisissez la vôtre."),
   ("Quel macOS faut-il ?", "L'app s'ouvre sous macOS 14 et peut télécharger QEMU à partir de macOS 15. La 3D et Windows en un clic demandent macOS 26 ; les appareils USB autres que les disques, macOS 27."),
@@ -181,7 +181,7 @@ METIN = {
  fiyat="Preço", vergi="O imposto do seu país é somado; você vê o total antes de pagar.", al="Comprar {}", ay="{} por mês", yil="ou {} por ano, com dois meses grátis",
  lite="Criar máquinas, 3D, som, copiar e colar, pasta, impressoras, suspensão e instantâneos.", prom="Tudo do Lite e mais janelas separadas, clone, câmera e USB, e a equipe de IA.",
  kosul=["Os primeiros 14 dias incluem tudo.", "Uma chave funciona em 3 computadores.", "Quando a assinatura termina, suas máquinas continuam ligando."],
- dosya="Baixar", gerek=["Chip da Apple, macOS 14 ou mais novo", "Windows 10 ou 11, x64", "Ubuntu 22.04, Debian 12 ou mais novo, x64"],
+ dosya="Baixar", gerek=["Chip da Apple, macOS 14 ou mais novo", "Windows 10 ou 11, x64; Windows 11 24H2 em ARM", "Ubuntu 22.04, Debian 12 ou mais novo; x64, ARM"],
  bil="Bom saber",
  soru=[("Preciso de uma licença do Windows?", "Sim. O app baixa o Windows da Microsoft, mas não dá uma chave do produto. Você insere a sua."),
   ("De qual macOS preciso?", "O app abre no macOS 14 e pode baixar o QEMU a partir do macOS 15. O 3D e o Windows com um clique pedem macOS 26; dispositivos USB que não são discos, macOS 27."),
