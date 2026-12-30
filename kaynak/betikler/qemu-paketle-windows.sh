@@ -50,7 +50,7 @@ if [ -s "$gecici/eksik.txt" ]; then exit 1; fi
   xargs -0 cp --parents -t "$kok/share/qemu/")
 
 # Yazısız açılan, logosu uygulamadan değişen UEFI (betikler/uefi.sh); QEMU'nunkilerin yerine geçer.
-uefi=https://github.com/hzkucuk/qemu-ai-vm-manager/releases/download/qemu/uefi-1.tar.xz
+uefi=https://github.com/hzkucuk/qemu-ai-vm-manager-indir/releases/download/qemu/uefi-1.tar.xz
 curl -fsSL "$uefi" -o "$gecici/uefi.tar.xz"
 echo "37d19d54ca5e18ae288a7d40524186d4bc4d46aa05aec52ad10ee7d21b9ce2a9  $gecici/uefi.tar.xz" | sha256sum -c --quiet
 tar -xJf "$gecici/uefi.tar.xz" -C "$kok/share/qemu" --no-same-owner
