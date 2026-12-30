@@ -1,6 +1,6 @@
 """Tanıtım sayfasının metinleri. Her dilde aynı anahtarlar olmalı; uret.py denetler."""
 # Metinler bu sürüme göre yazıldı. Yeni sürümde "surum" ve fiyat satırlarını gözden geçir, sonra bunu yükselt.
-METIN_SURUMU = "0.7.1"
+METIN_SURUMU = "0.7.2"
 OZ = ["ekip", "pencere", "kur", "uc", "paylas", "usb", "uyku"]   # baş özellik "ikiz" kendi bölümünde
 METIN = {
 "en": dict(
