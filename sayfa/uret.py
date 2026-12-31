@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """Tanıtım sayfasını altı dilde docs/ içine yazar. Kullanım: uret.py <uygulama sürümü>"""
 import html, json, pathlib, re, sys
+from guncellemeler import DILLER, GUNCELLEMELER, SAYFA
 from metin import FIYAT, METIN, METIN_SURUMU, OZ
 surum = sys.argv[1]
 assert re.fullmatch(r"\d+\.\d+\.\d+", surum), "sürüm X.Y.Z olmalı"
 assert surum == METIN_SURUMU, "önce metin.py yeni sürüme göre gözden geçirilmeli"
+def sayi(v): return tuple(map(int, v.split(".")))
+GUNCEL = [g for g in GUNCELLEMELER if sayi(g[0]) <= sayi(surum)]
+assert GUNCEL and GUNCEL[0][0] == surum, f"önce guncellemeler.py'ye {surum} yazılmalı"
+for v, _, m in GUNCELLEMELER: assert m.keys() == set(DILLER) == METIN.keys() and len({len(x) for x in m.values()}) == 1, v
 docs = pathlib.Path(__file__).resolve().parent.parent / "docs"
 depo = "https://github.com/hzkucuk/qemu-ai-vm-manager-indir"
 site = "https://hzkucuk.github.io/qemu-ai-vm-manager-indir/"
@@ -56,7 +61,7 @@ try { const D = ["en", "tr", "de", "es", "fr", "pt"], s = localStorage.getItem("
 <h1>{e(m["baslik"])}</h1>
 <p>{e(m["giris"])}</p>
 <div class="eylem"><a class="dugme" id="indir" href="{indir["Mac"][0]}">{e(indir["Mac"][1])}</a><a href="#dosya">{e(m["obur"])}</a></div>
-<p class="soluk kucuk">{e(m["surum"].format(surum))}</p>
+<p class="soluk kucuk">{e(m["surum"].format(surum))} <a href="guncellemeler.html">{e(SAYFA[d][2])}</a></p>
 <figure><div class="ikili"><img src="{kok}resim/ayar-{d}.webp" width="1600" height="1126" alt="{e(m["resim1"])}"><img src="{kok}resim/yeni-{d}.webp" width="900" height="{BOY[d]}" alt="{e(m["resim2"])}"></div></figure>
 </section>
 <section><div class="bas"><h2>{e(m["ikiz"][0])}<span class="pro">Pro</span></h2><p class="on">{e(m["ikiz"][1])}</p><ol>{ikiz}</ol><p class="soluk kucuk">{e(m["ikiz"][3])}</p></div></section>
@@ -69,7 +74,7 @@ try { const D = ["en", "tr", "de", "es", "fr", "pt"], s = localStorage.getItem("
 <section id="dosya"><h2>{e(m["dosya"])}</h2><div class="kaydir"><table><tbody>{dosyalar}</tbody></table></div></section>
 <section><h2 style="margin-bottom:24px">{e(m["bil"])}</h2>{sss}</section>
 </main>
-<footer class="en"><p><a href="{depo}/tree/main/kaynak">{e(m["kaynak"])}</a><a href="{depo}/issues">{e(m["sorun"])}</a></p><p class="soluk kucuk">{e(m["marka"])}</p></footer>
+<footer class="en"><p><a href="guncellemeler.html">{e(SAYFA[d][2])}</a><a href="{depo}/tree/main/kaynak">{e(m["kaynak"])}</a><a href="{depo}/issues">{e(m["sorun"])}</a></p><p class="soluk kucuk">{e(m["marka"])}</p></footer>
 <script>
 const p = navigator.userAgent, s = /Android|iPhone|iPad/.test(p) ? "" : /Windows/.test(p) ? "Windows" : /Linux/.test(p) ? "Linux" : "";
 const L = {({k: v for k, v in indir.items() if k != "Mac"})!r};
@@ -85,4 +90,33 @@ document.querySelectorAll("[data-dil]").forEach((a) => a.addEventListener("click
 """
     (docs / d).mkdir(exist_ok=True) if d != "en" else None
     (docs / yol(d) / "index.html").write_text(s)
+    g = SAYFA[d]
+    diller = "".join(f'<a href="{kok}{yol(x)}guncellemeler.html" lang="{x}" hreflang="{x}"{" aria-current=page" if x == d else ""}>{y["ad"]}</a>' for x, y in METIN.items())
+    # İlk iki sürümün dosyaları indirme deposunda yoktur.
+    liste = "".join(f'''<section class="guncel" id="v{v}"><div><h2><a href="#v{v}">{v}</a>{f'<span class="pro">{e(g[4])}</span>' if v == surum else ""}</h2><p class="soluk kucuk"><time datetime="{t}">{t}</time></p></div><div><ul>{"".join(f"<li>{e(x)}</li>" for x in l[d])}</ul>{f'<p class="kucuk"><a href="{depo}/releases/tag/v{v}">{e(g[5])}</a></p>' if sayi(v) > (0, 6, 0) else ""}</div></section>''' for v, t, l in GUNCEL)
+    (docs / yol(d) / "guncellemeler.html").write_text(f"""<!DOCTYPE html>
+<html lang="{d}">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>{e(g[0])}: QEMU AI VM Manager</title>
+<meta name="description" content="{e(g[1])}">
+<link rel="canonical" href="{site}{yol(d)}guncellemeler.html">
+{"".join(f'<link rel="alternate" hreflang="{x}" href="{site}{yol(x)}guncellemeler.html">' for x in METIN)}
+<link rel="icon" href="{kok}resim/simge.png">
+<link rel="stylesheet" href="{kok}stil.css">
+</head>
+<body>
+<header class="en"><img src="{kok}resim/simge.png" width="34" height="34" alt=""><strong><a class="ev" href="./">QEMU AI VM Manager</a></strong><nav aria-label="Language">{diller}</nav></header>
+<main class="en">
+<section class="giris"><h1>{e(g[0])}</h1><p>{e(g[1])}</p></section>
+{liste}
+</main>
+<footer class="en"><p><a href="./">{e(g[3])}</a><a href="{depo}/issues">{e(m["sorun"])}</a></p></footer>
+<script>
+document.querySelectorAll("time").forEach((t) => (t.textContent = new Date(t.dateTime + "T12:00").toLocaleDateString(document.documentElement.lang, {{ day: "numeric", month: "long", year: "numeric" }})));
+</script>
+</body>
+</html>
+""")
 print("tamam", surum)
