@@ -11,6 +11,13 @@ SAYFA = {
  "pt": ("Novidades", "Todas as versões publicadas e o que mudou em cada uma.", "Novidades", "Início", "Mais recente", "Arquivos"),
 }
 GUNCELLEMELER = [
+ ("0.8.1", "2027-01-01", {
+  "en": ["Installing pfSense no longer freezes while it looks for disks."],
+  "tr": ["pfSense kurulumu artık diskleri ararken donmuyor."],
+  "de": ["Die Installation von pfSense friert bei der Suche nach Festplatten nicht mehr ein."],
+  "es": ["La instalación de pfSense ya no se congela al buscar los discos."],
+  "fr": ["L'installation de pfSense ne se fige plus pendant la recherche des disques."],
+  "pt": ["A instalação do pfSense não trava mais ao procurar os discos."]}),
  ("0.8.0", "2027-01-01", {
   "en": ["Up to four network cards per machine.", "Networks between machines: put a firewall such as pfSense in front of your other machines. Needs QEMU 9.2 or later.", "Add up to four extra disks and enlarge existing ones. Snapshots include them.", "New machine: an option for systems other than Windows and Linux, such as pfSense and FreeBSD."],
   "tr": ["Bir makineye dört ağ kartına kadar takılabilir.", "Makineler arası ağ: pfSense gibi bir güvenlik duvarını öbür makinelerinin önüne koy. QEMU 9.2 ya da yenisi gerekir.", "Dört ek diske kadar tak, var olan diski büyüt. Anlık görüntüler onları da saklar.", "Yeni makinede Windows ve Linux dışındaki sistemler için seçenek: pfSense, FreeBSD gibi."],
