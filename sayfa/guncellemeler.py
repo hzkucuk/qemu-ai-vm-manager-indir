@@ -11,6 +11,13 @@ SAYFA = {
  "pt": ("Novidades", "Todas as versões publicadas e o que mudou em cada uma.", "Novidades", "Início", "Mais recente", "Arquivos"),
 }
 GUNCELLEMELER = [
+ ("0.8.2", "2027-01-02", {
+  "en": ["A new logo: the cube is now complete. Machines also show it at startup once QEMU is updated in the app (Mac and Windows)."],
+  "tr": ["Yeni logo: küp artık tam. Uygulamadan QEMU güncellenince makineler de açılırken onu gösterir (Mac ve Windows)."],
+  "de": ["Neues Logo: Der Würfel ist jetzt vollständig. Auch Maschinen zeigen es beim Start, sobald QEMU in der App aktualisiert ist (Mac und Windows)."],
+  "es": ["Logotipo nuevo: el cubo ya está completo. Las máquinas también lo muestran al arrancar cuando se actualiza QEMU en la app (Mac y Windows)."],
+  "fr": ["Nouveau logo : le cube est maintenant complet. Les machines l'affichent aussi au démarrage après la mise à jour de QEMU dans l'app (Mac et Windows)."],
+  "pt": ["Novo logotipo: o cubo agora está completo. As máquinas também o mostram ao iniciar depois de atualizar o QEMU no app (Mac e Windows)."]}),
  ("0.8.1", "2027-01-01", {
   "en": ["Installing pfSense no longer freezes while it looks for disks."],
   "tr": ["pfSense kurulumu artık diskleri ararken donmuyor."],
