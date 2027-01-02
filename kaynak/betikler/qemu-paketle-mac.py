@@ -14,8 +14,8 @@ PROGRAMLAR = ["qemu-system-aarch64", "qemu-system-x86_64", "qemu-img"]
 VERI = r"^(edk2-(aarch64|arm|x86_64|i386)-.*|edk2-licenses\.txt|bios.*|vgabios.*|efi-.*\.rom|pxe-.*\.rom|kvmvapic\.bin|linuxboot.*|multiboot.*|pvh\.bin|qboot\.rom|keymaps)$"
 # Yazısız açılan, logosu uygulamadan değişen UEFI (betikler/uefi.sh); QEMU'nunkilerin yerine geçer. Yeniden derlenirse
 # yeni numarayla `qemu` sürümüne yüklenir, özeti burada ve qemu-paketle-windows.sh içinde değişir.
-SESSIZ_UEFI = "https://github.com/hzkucuk/qemu-ai-vm-manager-indir/releases/download/qemu/uefi-1.tar.xz"
-SESSIZ_UEFI_OZET = "37d19d54ca5e18ae288a7d40524186d4bc4d46aa05aec52ad10ee7d21b9ce2a9"
+SESSIZ_UEFI = "https://github.com/hzkucuk/qemu-ai-vm-manager-indir/releases/download/qemu/uefi-2.tar.xz"
+SESSIZ_UEFI_OZET = "d3c592e40803b0dc55df5f0ad6b0c8d2294bf6b6607536a5aaac4af5a15a0add"
 # Microsoft anahtarları (2011 ve 2023) yüklü değişken şablonu: UTM'nin QEMU deposundan. Ad: indirilen .bz2'nin sha256'sı.
 UEFI_KAYNAK = "https://raw.githubusercontent.com/utmapp/qemu/e1c6ce427a74066d6af263c4fcb04cb87c0bd036/pc-bios/"
 UEFI = {
